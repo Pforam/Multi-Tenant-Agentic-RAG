@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     nicegui_storage_secret: str = Field(min_length=16)
 
     database_url: str
+    database_migration_url: str
     redis_url: str
     qdrant_url: str
     storage_root: Path = Path("./storage_data")
