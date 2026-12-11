@@ -2,6 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Any, ClassVar
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     BigInteger,
     DateTime,
@@ -13,7 +14,7 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 from app.database.models.org_admin import ORG_SCHEMA
@@ -41,6 +42,7 @@ class Document(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     doc_type: Mapped[str] = mapped_column(String(32), nullable=False, default="other")
+    scope_key: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
     current_revision_number: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending", index=True)
     uploaded_by: Mapped[uuid.UUID] = mapped_column(
@@ -108,6 +110,58 @@ class DocumentVersion(UUIDPrimaryKeyMixin, Base):
         server_default=func.now(),
     )
 
+    document: Mapped[Document] = relationship(passive_deletes=True)
+
+
+class DocumentChunk(UUIDPrimaryKeyMixin, Base):
+    """Chunked text and pgvector embedding for approved documents (RLS enforced)."""
+
+    __tablename__ = "document_chunks"
+    __table_args__ = (
+        UniqueConstraint(
+            "document_version_id",
+            "chunk_index",
+            name="uq_document_chunks_ver_idx",
+        ),
+        {"schema": KNOWLEDGE_SCHEMA},
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(f"{ORG_SCHEMA}.tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    department_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(f"{ORG_SCHEMA}.departments.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(f"{KNOWLEDGE_SCHEMA}.documents.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    document_version_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(f"{KNOWLEDGE_SCHEMA}.document_versions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    chunk_metadata: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    embedding: Mapped[list[float]] = mapped_column(Vector(1536), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    version: Mapped[DocumentVersion] = relationship(passive_deletes=True)
+
 
 class DrawingAnnotation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """Non-destructive SVG/JSONB redlines and derivative exports for drawings."""
@@ -143,7 +197,7 @@ class DrawingAnnotation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 
 class Feedback(UUIDPrimaryKeyMixin, Base):
-    """Employee field observations and corrections staged for Content Admin approval."""
+    """Employee field observations and corrections open to all authorized readers."""
 
     __tablename__ = "feedback"
     __table_args__: ClassVar[dict[str, str]] = {"schema": KNOWLEDGE_SCHEMA}
@@ -227,7 +281,7 @@ class ApprovalRecord(UUIDPrimaryKeyMixin, Base):
 
 
 class KnowledgeMetadata(UUIDPrimaryKeyMixin, Base):
-    """Tracks approved document versions indexed into Qdrant."""
+    """Tracks approved document versions indexed into pgvector."""
 
     __tablename__ = "knowledge_metadata"
     __table_args__: ClassVar[dict[str, str]] = {"schema": KNOWLEDGE_SCHEMA}
@@ -250,7 +304,9 @@ class KnowledgeMetadata(UUIDPrimaryKeyMixin, Base):
         unique=True,
         nullable=False,
     )
-    qdrant_collection: Mapped[str] = mapped_column(String(120), nullable=False)
+    qdrant_collection: Mapped[str] = mapped_column(
+        String(120), nullable=False, default="pgvector_document_chunks"
+    )
     chunk_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     embedding_model: Mapped[str] = mapped_column(String(120), nullable=False)
     indexed_at: Mapped[datetime] = mapped_column(

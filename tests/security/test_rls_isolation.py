@@ -1,4 +1,5 @@
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import pytest_asyncio
@@ -6,7 +7,17 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 
 from app.config import get_settings
-from app.database.models import ChatThread, Department, Document, Employee, Tenant
+from app.database.models import (
+    ChatThread,
+    Department,
+    Document,
+    DocumentChunk,
+    DocumentVersion,
+    Employee,
+    Feedback,
+    Role,
+    Tenant,
+)
 from app.database.session import (
     DbSecurityContext,
     create_engine_and_sessionmaker,
@@ -27,94 +38,283 @@ async def db_sessions():
         await owner_engine.dispose()
 
 
-async def _load_seed_entities(owner_factory):
-    """Fetch seeded Tenant A (ABC) and Tenant B (XYZ) IDs using the owner connection."""
+async def _load_asteron_and_kova_entities(owner_factory):
+    """Fetch seeded COMP001 (Kova) and COMP003 (Asteron) records for RLS testing."""
     async with owner_factory() as session:
-        abc = (await session.execute(select(Tenant).where(Tenant.code == "ABC"))).scalar_one()
-        xyz = (await session.execute(select(Tenant).where(Tenant.code == "XYZ"))).scalar_one()
+        kova = (await session.execute(select(Tenant).where(Tenant.code == "COMP001"))).scalar_one()
+        ast = (await session.execute(select(Tenant).where(Tenant.code == "COMP003"))).scalar_one()
 
-        prod = (
+        mech = (
             await session.execute(
-                select(Department).where(Department.tenant_id == abc.id, Department.code == "PROD")
+                select(Department).where(
+                    Department.tenant_id == ast.id,
+                    Department.name == "Mechanical & Product Engineering",
+                )
+            )
+        ).scalar_one()
+        qual = (
+            await session.execute(
+                select(Department).where(
+                    Department.tenant_id == ast.id,
+                    Department.name == "Quality Control & Quality Assurance",
+                )
             )
         ).scalar_one()
         maint = (
             await session.execute(
-                select(Department).where(Department.tenant_id == abc.id, Department.code == "MAINT")
+                select(Department).where(
+                    Department.tenant_id == ast.id,
+                    Department.name == "Maintenance & Utilities",
+                )
             )
         ).scalar_one()
-        xyz_eng = (
+        fin = (
             await session.execute(
-                select(Department).where(Department.tenant_id == xyz.id, Department.code == "ENG")
+                select(Department).where(
+                    Department.tenant_id == ast.id,
+                    Department.name == "Finance & Accounts",
+                )
+            )
+        ).scalar_one()
+        kova_eng = (
+            await session.execute(
+                select(Department).where(
+                    Department.tenant_id == kova.id,
+                    Department.name == "Engineering & Software Development",
+                )
             )
         ).scalar_one()
 
-        abc_super = (
+        ast_admin = (
             await session.execute(
                 select(Employee).where(
-                    Employee.tenant_id == abc.id, Employee.employee_code == "ADMIN01"
+                    Employee.tenant_id == ast.id, Employee.employee_code == "AST_ADMIN"
                 )
             )
         ).scalar_one()
-        abc_content = (
+        ast_cadmin = (
             await session.execute(
                 select(Employee).where(
-                    Employee.tenant_id == abc.id, Employee.employee_code == "CADMIN01"
+                    Employee.tenant_id == ast.id, Employee.employee_code == "AST_CADMIN"
                 )
             )
         ).scalar_one()
-        rahul = (
+        ast_mgr = (
             await session.execute(
                 select(Employee).where(
-                    Employee.tenant_id == abc.id, Employee.employee_code == "EMP001"
+                    Employee.tenant_id == ast.id, Employee.employee_code == "AST_MGR"
                 )
             )
         ).scalar_one()
-        meera = (
+        ast_qdir = (
             await session.execute(
                 select(Employee).where(
-                    Employee.tenant_id == xyz.id, Employee.employee_code == "EMP101"
+                    Employee.tenant_id == ast.id, Employee.employee_code == "AST_QDIR"
+                )
+            )
+        ).scalar_one()
+        ast_maint = (
+            await session.execute(
+                select(Employee).where(
+                    Employee.tenant_id == ast.id, Employee.employee_code == "AST_MAINT"
+                )
+            )
+        ).scalar_one()
+        ast_fin = (
+            await session.execute(
+                select(Employee).where(
+                    Employee.tenant_id == ast.id, Employee.employee_code == "AST_FIN"
+                )
+            )
+        ).scalar_one()
+        kova_cto = (
+            await session.execute(
+                select(Employee).where(
+                    Employee.tenant_id == kova.id, Employee.employee_code == "KOVA_CTO"
+                )
+            )
+        ).scalar_one()
+
+        qual_dir_role = (
+            await session.execute(
+                select(Role).where(
+                    Role.tenant_id == ast.id,
+                    Role.department_id == qual.id,
+                    Role.name == "Quality Director",
+                )
+            )
+        ).scalar_one()
+        maint_mgr_role = (
+            await session.execute(
+                select(Role).where(
+                    Role.tenant_id == ast.id,
+                    Role.department_id == maint.id,
+                    Role.name == "Maintenance Manager",
+                )
+            )
+        ).scalar_one()
+        cto_role = (
+            await session.execute(
+                select(Role).where(
+                    Role.tenant_id == kova.id,
+                    Role.department_id.is_(None),
+                    Role.name == "Chief Technology Officer (CTO)",
                 )
             )
         ).scalar_one()
 
         return {
-            "abc": abc,
-            "xyz": xyz,
-            "prod": prod,
+            "kova": kova,
+            "ast": ast,
+            "mech": mech,
+            "qual": qual,
             "maint": maint,
-            "xyz_eng": xyz_eng,
-            "abc_super": abc_super,
-            "abc_content": abc_content,
-            "rahul": rahul,
-            "meera": meera,
+            "fin": fin,
+            "kova_eng": kova_eng,
+            "ast_admin": ast_admin,
+            "ast_cadmin": ast_cadmin,
+            "ast_mgr": ast_mgr,
+            "ast_qdir": ast_qdir,
+            "ast_maint": ast_maint,
+            "ast_fin": ast_fin,
+            "kova_cto": kova_cto,
+            "qual_dir_role": qual_dir_role,
+            "maint_mgr_role": maint_mgr_role,
+            "cto_role": cto_role,
         }
 
 
 @pytest.mark.asyncio
-async def test_super_admin_has_zero_access_to_knowledge_schema(db_sessions) -> None:
-    """Super Admin must receive 0 rows on SELECT and be blocked from INSERT on documents."""
+async def test_citus_and_pgvector_extensions_with_rls_search(db_sessions) -> None:
+    """Verify citus and vector extensions are installed and pgvector search obeys RLS."""
     owner_factory, app_factory = db_sessions
-    entities = await _load_seed_entities(owner_factory)
+    ent = await _load_asteron_and_kova_entities(owner_factory)
+
+    async with owner_factory() as session:
+        installed = set(
+            (
+                await session.execute(
+                    text("SELECT extname FROM pg_extension WHERE extname IN ('citus', 'vector')")
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert installed == {"citus", "vector"}
+
+    doc_id = uuid.uuid4()
+    ver_id = uuid.uuid4()
+    chunk_id = uuid.uuid4()
+    sample_vec = [0.01] * 1536
+
+    async with owner_factory() as session, session.begin():
+        session.add(
+            Document(
+                id=doc_id,
+                tenant_id=ent["ast"].id,
+                department_id=ent["mech"].id,
+                title="Press X200 Torque Spec",
+                doc_type="drawing",
+                scope_key="project:press-x200",
+                status="approved",
+                uploaded_by=ent["ast_mgr"].id,
+            )
+        )
+        session.add(
+            DocumentVersion(
+                id=ver_id,
+                tenant_id=ent["ast"].id,
+                department_id=ent["mech"].id,
+                document_id=doc_id,
+                revision_number=1,
+                storage_rel_path="COMP003/mech/x200.pdf",
+                original_filename="x200.pdf",
+                mime_type="application/pdf",
+                file_size_bytes=1024,
+                sha256_checksum="a" * 64,
+                approval_status="approved",
+                uploaded_by=ent["ast_mgr"].id,
+            )
+        )
+        session.add(
+            DocumentChunk(
+                id=chunk_id,
+                tenant_id=ent["ast"].id,
+                department_id=ent["mech"].id,
+                document_id=doc_id,
+                document_version_id=ver_id,
+                chunk_index=0,
+                content="Main hydraulic cylinder bolt torque is 420 Nm.",
+                embedding=sample_vec,
+            )
+        )
+
+    try:
+        fin_ctx = DbSecurityContext(
+            tenant_id=ent["ast"].id,
+            employee_id=ent["ast_fin"].id,
+            role_type="employee",
+            active_department_id=ent["fin"].id,
+            authorized_department_ids=[ent["fin"].id],
+        )
+        async for session in get_scoped_session(app_factory, fin_ctx):
+            chunks = (
+                await session.execute(
+                    select(DocumentChunk).order_by(DocumentChunk.embedding.cosine_distance(sample_vec))
+                )
+            ).scalars().all()
+            assert chunks == []
+
+        maint_ctx = DbSecurityContext(
+            tenant_id=ent["ast"].id,
+            employee_id=ent["ast_maint"].id,
+            role_type="employee",
+            active_department_id=ent["maint"].id,
+            authorized_department_ids=[ent["maint"].id],
+            active_role_ids=[ent["maint_mgr_role"].id],
+            authorized_scope_keys=["project:press-x200"],
+        )
+        async for session in get_scoped_session(app_factory, maint_ctx):
+            chunks = (
+                await session.execute(
+                    select(DocumentChunk).order_by(DocumentChunk.embedding.cosine_distance(sample_vec))
+                )
+            ).scalars().all()
+            assert len(chunks) == 1
+            assert chunks[0].id == chunk_id
+    finally:
+        async with owner_factory() as session, session.begin():
+            await session.execute(
+                text("DELETE FROM knowledge_admin_schema.documents WHERE id = :id"),
+                {"id": doc_id},
+            )
+
+
+@pytest.mark.asyncio
+async def test_super_admin_has_zero_access_to_knowledge_schema(db_sessions) -> None:
+    """Super Admin receives 0 rows on SELECT and is blocked from INSERT on documents."""
+    owner_factory, app_factory = db_sessions
+    ent = await _load_asteron_and_kova_entities(owner_factory)
 
     doc_id = uuid.uuid4()
     async with owner_factory() as session, session.begin():
         session.add(
             Document(
                 id=doc_id,
-                tenant_id=entities["abc"].id,
-                department_id=entities["prod"].id,
-                title="Press Line SOP-01",
-                doc_type="sop",
+                tenant_id=ent["ast"].id,
+                department_id=ent["mech"].id,
+                title="Press X200 Assembly Blueprint",
+                doc_type="drawing",
+                scope_key="project:press-x200",
                 status="approved",
-                uploaded_by=entities["abc_content"].id,
+                uploaded_by=ent["ast_cadmin"].id,
             )
         )
 
     try:
         super_ctx = DbSecurityContext(
-            tenant_id=entities["abc"].id,
-            employee_id=entities["abc_super"].id,
+            tenant_id=ent["ast"].id,
+            employee_id=ent["ast_admin"].id,
             role_type="super_admin",
         )
         async for session in get_scoped_session(app_factory, super_ctx):
@@ -125,12 +325,12 @@ async def test_super_admin_has_zero_access_to_knowledge_schema(db_sessions) -> N
             async for session in get_scoped_session(app_factory, super_ctx):
                 session.add(
                     Document(
-                        tenant_id=entities["abc"].id,
-                        department_id=entities["prod"].id,
+                        tenant_id=ent["ast"].id,
+                        department_id=ent["mech"].id,
                         title="Illegal Super Admin Upload",
                         doc_type="sop",
                         status="pending",
-                        uploaded_by=entities["abc_super"].id,
+                        uploaded_by=ent["ast_admin"].id,
                     )
                 )
                 await session.flush()
@@ -143,65 +343,128 @@ async def test_super_admin_has_zero_access_to_knowledge_schema(db_sessions) -> N
 
 
 @pytest.mark.asyncio
-async def test_employee_department_upload_and_cross_tenant_isolation(db_sessions) -> None:
-    """Employee can view tenant docs and upload to own dept, but not unauthorized depts/tenants."""
+async def test_four_read_permission_tiers_and_open_feedback_in_rls(db_sessions) -> None:
+    """Verify all 4 read tiers and cross-department feedback submission in PostgreSQL RLS."""
     owner_factory, app_factory = db_sessions
-    entities = await _load_seed_entities(owner_factory)
+    ent = await _load_asteron_and_kova_entities(owner_factory)
 
-    rahul_ctx = DbSecurityContext(
-        tenant_id=entities["abc"].id,
-        employee_id=entities["rahul"].id,
-        role_type="employee",
-        active_department_id=entities["prod"].id,
-        authorized_department_ids=[entities["prod"].id],
-    )
+    x200_drawing_id = uuid.uuid4()
+    secret_rd_drawing_id = uuid.uuid4()
+    mech_budget_id = uuid.uuid4()
+    kova_arch_id = uuid.uuid4()
+    fb_id = uuid.uuid4()
 
-    created_doc_id = uuid.uuid4()
-    try:
-        async for session in get_scoped_session(app_factory, rahul_ctx):
-            session.add(
+    async with owner_factory() as session, session.begin():
+        session.add_all(
+            [
                 Document(
-                    id=created_doc_id,
-                    tenant_id=entities["abc"].id,
-                    department_id=entities["prod"].id,
-                    title="Operator Field Note",
-                    doc_type="sop",
-                    status="pending",
-                    uploaded_by=entities["rahul"].id,
+                    id=x200_drawing_id,
+                    tenant_id=ent["ast"].id,
+                    department_id=ent["mech"].id,
+                    title="Press X200 Hydraulic Blueprint",
+                    doc_type="drawing",
+                    scope_key="project:press-x200",
+                    status="approved",
+                    uploaded_by=ent["ast_mgr"].id,
+                ),
+                Document(
+                    id=secret_rd_drawing_id,
+                    tenant_id=ent["ast"].id,
+                    department_id=ent["mech"].id,
+                    title="NextGen Prototype Spec",
+                    doc_type="drawing",
+                    scope_key="project:nextgen-secret",
+                    status="approved",
+                    uploaded_by=ent["ast_mgr"].id,
+                ),
+                Document(
+                    id=mech_budget_id,
+                    tenant_id=ent["ast"].id,
+                    department_id=ent["mech"].id,
+                    title="Mechanical Dept Cost Sheet",
+                    doc_type="financial_report",
+                    status="approved",
+                    uploaded_by=ent["ast_mgr"].id,
+                ),
+                Document(
+                    id=kova_arch_id,
+                    tenant_id=ent["kova"].id,
+                    department_id=ent["kova_eng"].id,
+                    title="Kova Cloud Architecture",
+                    doc_type="technical_spec",
+                    status="approved",
+                    uploaded_by=ent["kova_cto"].id,
+                ),
+            ]
+        )
+
+    try:
+        qdir_ctx = DbSecurityContext(
+            tenant_id=ent["ast"].id,
+            employee_id=ent["ast_qdir"].id,
+            role_type="employee",
+            active_department_id=ent["qual"].id,
+            authorized_department_ids=[ent["qual"].id],
+            active_role_ids=[ent["qual_dir_role"].id],
+        )
+        async for session in get_scoped_session(app_factory, qdir_ctx):
+            qdir_docs = {d.id for d in (await session.execute(select(Document))).scalars().all()}
+            assert x200_drawing_id in qdir_docs
+            assert secret_rd_drawing_id in qdir_docs
+            assert mech_budget_id not in qdir_docs
+
+            session.add(
+                Feedback(
+                    id=fb_id,
+                    tenant_id=ent["ast"].id,
+                    department_id=ent["mech"].id,
+                    submitted_by=ent["ast_qdir"].id,
+                    document_id=x200_drawing_id,
+                    content="Add ISO tolerance note to flange callout.",
+                    expires_at=datetime.now(UTC) + timedelta(days=30),
                 )
             )
             await session.flush()
 
-        with pytest.raises(DBAPIError):
-            async for session in get_scoped_session(app_factory, rahul_ctx):
-                session.add(
-                    Document(
-                        tenant_id=entities["abc"].id,
-                        department_id=entities["maint"].id,
-                        title="Unauthorized Maintenance Upload",
-                        doc_type="sop",
-                        status="pending",
-                        uploaded_by=entities["rahul"].id,
-                    )
-                )
-                await session.flush()
-
-        meera_ctx = DbSecurityContext(
-            tenant_id=entities["xyz"].id,
-            employee_id=entities["meera"].id,
+        maint_ctx = DbSecurityContext(
+            tenant_id=ent["ast"].id,
+            employee_id=ent["ast_maint"].id,
             role_type="employee",
-            active_department_id=entities["xyz_eng"].id,
-            authorized_department_ids=[entities["xyz_eng"].id],
+            active_department_id=ent["maint"].id,
+            authorized_department_ids=[ent["maint"].id],
+            active_role_ids=[ent["maint_mgr_role"].id],
+            authorized_scope_keys=["project:press-x200"],
         )
-        async for session in get_scoped_session(app_factory, meera_ctx):
-            visible_docs = (await session.execute(select(Document))).scalars().all()
-            assert all(d.tenant_id == entities["xyz"].id for d in visible_docs)
-            assert not any(d.id == created_doc_id for d in visible_docs)
+        async for session in get_scoped_session(app_factory, maint_ctx):
+            maint_docs = {d.id for d in (await session.execute(select(Document))).scalars().all()}
+            assert x200_drawing_id in maint_docs
+            assert secret_rd_drawing_id not in maint_docs
+            assert mech_budget_id not in maint_docs
+
+        cto_ctx = DbSecurityContext(
+            tenant_id=ent["kova"].id,
+            employee_id=ent["kova_cto"].id,
+            role_type="employee",
+            active_role_ids=[ent["cto_role"].id],
+        )
+        async for session in get_scoped_session(app_factory, cto_ctx):
+            cto_docs = {d.id for d in (await session.execute(select(Document))).scalars().all()}
+            assert kova_arch_id in cto_docs
+            assert x200_drawing_id not in cto_docs
     finally:
         async with owner_factory() as session, session.begin():
             await session.execute(
-                text("DELETE FROM knowledge_admin_schema.documents WHERE id = :id"),
-                {"id": created_doc_id},
+                text("DELETE FROM knowledge_admin_schema.feedback WHERE id = :id"),
+                {"id": fb_id},
+            )
+            await session.execute(
+                text("DELETE FROM knowledge_admin_schema.documents WHERE id IN (:d1, :d2, :d3, :d4)"),
+                {
+                    "d1": x200_drawing_id,
+                    "d2": secret_rd_drawing_id,
+                    "d3": mech_budget_id,
+                    "d4": kova_arch_id,
+                },
             )
 
 
@@ -209,36 +472,36 @@ async def test_employee_department_upload_and_cross_tenant_isolation(db_sessions
 async def test_chat_thread_isolation_between_employees(db_sessions) -> None:
     """Employees cannot read another employee's chat threads even within the same tenant."""
     owner_factory, app_factory = db_sessions
-    entities = await _load_seed_entities(owner_factory)
+    ent = await _load_asteron_and_kova_entities(owner_factory)
 
-    rahul_ctx = DbSecurityContext(
-        tenant_id=entities["abc"].id,
-        employee_id=entities["rahul"].id,
+    mgr_ctx = DbSecurityContext(
+        tenant_id=ent["ast"].id,
+        employee_id=ent["ast_mgr"].id,
         role_type="employee",
-        active_department_id=entities["prod"].id,
-        authorized_department_ids=[entities["prod"].id],
+        active_department_id=ent["mech"].id,
+        authorized_department_ids=[ent["mech"].id],
     )
-    content_admin_ctx = DbSecurityContext(
-        tenant_id=entities["abc"].id,
-        employee_id=entities["abc_content"].id,
+    cadmin_ctx = DbSecurityContext(
+        tenant_id=ent["ast"].id,
+        employee_id=ent["ast_cadmin"].id,
         role_type="content_admin",
     )
 
     thread_id = uuid.uuid4()
     try:
-        async for session in get_scoped_session(app_factory, rahul_ctx):
+        async for session in get_scoped_session(app_factory, mgr_ctx):
             session.add(
                 ChatThread(
                     id=thread_id,
-                    tenant_id=entities["abc"].id,
-                    department_id=entities["prod"].id,
-                    employee_id=entities["rahul"].id,
-                    title="Hydraulic Pump Troubleshooting",
+                    tenant_id=ent["ast"].id,
+                    department_id=ent["mech"].id,
+                    employee_id=ent["ast_mgr"].id,
+                    title="Press X200 Tolerance Review",
                 )
             )
             await session.flush()
 
-        async for session in get_scoped_session(app_factory, content_admin_ctx):
+        async for session in get_scoped_session(app_factory, cadmin_ctx):
             threads = (await session.execute(select(ChatThread))).scalars().all()
             assert not any(t.id == thread_id for t in threads)
     finally:

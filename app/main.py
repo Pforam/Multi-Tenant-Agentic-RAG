@@ -13,9 +13,11 @@ from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedR
 from redis.exceptions import RedisError
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.api.auth import router as auth_router
 from app.config import get_settings
+from app.database.session import create_engine_and_sessionmaker
 from app.logging_config import configure_logging
 
 settings = get_settings()
@@ -27,7 +29,9 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
     """Initialize and cleanly close shared infrastructure clients."""
     logger.info("Starting %s in %s mode", settings.app_name, settings.app_env)
-    app.state.db_engine = create_async_engine(settings.database_url, pool_pre_ping=True)
+    engine, session_factory = create_engine_and_sessionmaker(settings.database_url)
+    app.state.db_engine = engine
+    app.state.db_session_factory = session_factory
     app.state.redis_client = aioredis.from_url(settings.redis_url, decode_responses=True)
     app.state.qdrant_client = AsyncQdrantClient(url=settings.qdrant_url, timeout=5.0)
     try:
@@ -40,6 +44,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title=settings.app_name, lifespan=lifespan)
+app.include_router(auth_router)
 
 
 async def _check_postgres(engine: AsyncEngine) -> dict[str, Any]:
@@ -86,7 +91,7 @@ def _check_storage(storage_root: Path) -> dict[str, Any]:
 
 
 async def run_health_checks() -> dict[str, Any]:
-    """Run connectivity checks across all Phase 1 infrastructure services."""
+    """Run connectivity checks across all infrastructure services."""
     checks = {
         "postgres": await _check_postgres(app.state.db_engine),
         "redis": await _check_redis(app.state.redis_client),
@@ -111,7 +116,7 @@ async def health_endpoint() -> JSONResponse:
 
 @ui.page("/")
 async def index_page() -> None:
-    """Phase 1 infrastructure verification page."""
+    """Infrastructure verification page."""
     result = await run_health_checks()
     with ui.column().classes("w-full max-w-2xl mx-auto p-8 gap-4"):
         ui.label(settings.app_name).classes("text-2xl font-bold")

@@ -19,9 +19,11 @@ class DbSecurityContext:
 
     tenant_id: uuid.UUID
     employee_id: uuid.UUID
-    role_type: str  # "super_admin", "content_admin", or "employee"
+    role_type: str  # "super_admin", "content_admin", "employee", or "auth_lookup"
     active_department_id: uuid.UUID | None = None
     authorized_department_ids: Sequence[uuid.UUID] = ()
+    active_role_ids: Sequence[uuid.UUID] = ()
+    authorized_scope_keys: Sequence[str] = ()
 
 
 def create_engine_and_sessionmaker(
@@ -37,6 +39,8 @@ def create_engine_and_sessionmaker(
 async def set_db_security_context(session: AsyncSession, ctx: DbSecurityContext) -> None:
     """Set transaction-local PostgreSQL settings evaluated by Row-Level Security policies."""
     dept_csv = ",".join(str(dept_id) for dept_id in ctx.authorized_department_ids)
+    role_csv = ",".join(str(role_id) for role_id in ctx.active_role_ids)
+    scope_csv = ",".join(ctx.authorized_scope_keys)
     active_dept = str(ctx.active_department_id) if ctx.active_department_id else ""
     await session.execute(
         text(
@@ -46,7 +50,9 @@ async def set_db_security_context(session: AsyncSession, ctx: DbSecurityContext)
                 set_config('app.employee_id', :employee_id, true),
                 set_config('app.role_type', :role_type, true),
                 set_config('app.active_department_id', :active_department_id, true),
-                set_config('app.authorized_department_ids', :authorized_department_ids, true)
+                set_config('app.authorized_department_ids', :authorized_department_ids, true),
+                set_config('app.active_role_ids', :active_role_ids, true),
+                set_config('app.authorized_scope_keys', :authorized_scope_keys, true)
             """
         ),
         {
@@ -55,6 +61,8 @@ async def set_db_security_context(session: AsyncSession, ctx: DbSecurityContext)
             "role_type": ctx.role_type,
             "active_department_id": active_dept,
             "authorized_department_ids": dept_csv,
+            "active_role_ids": role_csv,
+            "authorized_scope_keys": scope_csv,
         },
     )
 

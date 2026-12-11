@@ -5,6 +5,7 @@ from typing import ClassVar
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     String,
@@ -12,7 +13,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -74,13 +75,10 @@ class Employee(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 
 class Role(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Tenant-level or department-level role definition."""
+    """Tenant-wide or department-specific designation."""
 
     __tablename__ = "roles"
-    __table_args__ = (
-        UniqueConstraint("tenant_id", "scope", "code", name="uq_roles_tenant_scope_code"),
-        {"schema": ORG_SCHEMA},
-    )
+    __table_args__: ClassVar[dict[str, str]] = {"schema": ORG_SCHEMA}
 
     tenant_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
@@ -88,7 +86,13 @@ class Role(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         nullable=True,
         index=True,
     )
-    scope: Mapped[str] = mapped_column(String(24), nullable=False)  # "tenant" or "department"
+    department_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(f"{ORG_SCHEMA}.departments.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    scope: Mapped[str] = mapped_column(String(24), nullable=False)
     code: Mapped[str] = mapped_column(String(64), nullable=False)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -124,8 +128,98 @@ class RolePermission(Base):
     )
 
 
+class RoleCrossDepartmentAccess(UUIDPrimaryKeyMixin, Base):
+    """Standing EXECUTIVE_SCOPE_READ or CROSS_DEPARTMENT_READ rule bound to a role."""
+
+    __tablename__ = "role_cross_department_access"
+    __table_args__ = (
+        UniqueConstraint(
+            "source_role_id",
+            "grant_type",
+            "target_department_id",
+            name="uq_role_cross_dept_grant",
+        ),
+        {"schema": ORG_SCHEMA},
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(f"{ORG_SCHEMA}.tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    source_role_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(f"{ORG_SCHEMA}.roles.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    grant_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    target_department_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(f"{ORG_SCHEMA}.departments.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    allowed_doc_types: Mapped[list[str]] = mapped_column(
+        ARRAY(String(32)), nullable=False, default=list
+    )
+    can_download: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    can_search_rag: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
+class ScopedAccessAssignment(UUIDPrimaryKeyMixin, Base):
+    """CASE_OR_PROJECT_READ grant tied to a specific project, patient, matter, audit, or plant."""
+
+    __tablename__ = "scoped_access_assignments"
+    __table_args__ = (
+        CheckConstraint(
+            "(employee_id IS NOT NULL OR role_id IS NOT NULL)",
+            name="ck_scoped_access_subject",
+        ),
+        {"schema": ORG_SCHEMA},
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(f"{ORG_SCHEMA}.tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    scope_key: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    employee_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(f"{ORG_SCHEMA}.employees.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    role_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(f"{ORG_SCHEMA}.roles.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    target_department_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(f"{ORG_SCHEMA}.departments.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    can_download: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    can_search_rag: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
 class TenantRoleAssignment(UUIDPrimaryKeyMixin, Base):
-    """Assigns a tenant-wide role (super_admin or content_admin) to an employee."""
+    """Assigns a tenant-wide role (super_admin, content_admin, or CXO) to an employee."""
 
     __tablename__ = "tenant_role_assignments"
     __table_args__ = (
