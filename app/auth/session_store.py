@@ -1,5 +1,4 @@
 import uuid
-from typing import Literal
 
 import redis.asyncio as aioredis
 from pydantic import BaseModel
@@ -7,7 +6,8 @@ from pydantic import BaseModel
 from app.schemas.auth import (
     AuthSessionResponse,
     CrossDepartmentGrantInfo,
-    DepartmentMembershipInfo,
+    RoleTier,
+    RoleType,
 )
 
 SESSION_KEY_PREFIX = "auth:session:"
@@ -23,58 +23,60 @@ class AuthSessionData(BaseModel):
     employee_id: uuid.UUID
     employee_code: str
     full_name: str
-    role_type: Literal["super_admin", "content_admin", "employee"]
+    role_type: RoleType
+    role_tier: RoleTier
+    role_id: uuid.UUID
+    role_code: str
+    role_name: str
+    can_upload: bool
+    can_download: bool
+    department_id: uuid.UUID | None
+    department_code: str | None
+    department_name: str | None
     active_department_id: uuid.UUID | None
-    active_role_ids: list[uuid.UUID]
-    departments: list[DepartmentMembershipInfo]
     cross_department_grants: list[CrossDepartmentGrantInfo]
     authorized_scope_keys: list[str]
-    tenant_permissions: list[str]
 
     def authorized_department_ids(self) -> list[uuid.UUID]:
-        """Return all home department IDs this user belongs to."""
-        return [dept.department_id for dept in self.departments]
+        """Return the employee's home department ID if assigned."""
+        return [self.department_id] if self.department_id is not None else []
 
-    def active_department(self) -> DepartmentMembershipInfo | None:
-        """Return the active department membership record if one is selected."""
-        if self.active_department_id is None:
-            return None
-        for dept in self.departments:
-            if dept.department_id == self.active_department_id:
-                return dept
-        return None
+    def active_role_ids(self) -> list[uuid.UUID]:
+        """Return the employee's assigned role ID for RLS cross-department lookups."""
+        return [self.role_id]
 
     def effective_permissions(self) -> set[str]:
-        """Compute exact permissions for the user's current server-validated context."""
+        """Derive effective permissions directly from role tier, capability flags, and grants."""
         if self.role_type == "super_admin":
-            return set(self.tenant_permissions)
+            return {
+                "org:manage_departments",
+                "org:manage_roles",
+                "org:manage_employees",
+                "org:manage_quotas",
+            }
 
         if self.role_type == "content_admin":
-            perms = set(self.tenant_permissions)
-            perms.add("feedback:submit")
-            return perms
+            return {
+                "documents:manage",
+                "documents:upload",
+                "documents:download",
+                "feedback:moderate",
+                "feedback:submit",
+            }
 
-        # All operational users (employees, leads, and CXOs) can submit feedback
-        standing_allowed = {
-            "documents:home_department_read",
-            "documents:download",
-        }
-        perms = set(self.tenant_permissions)
-        perms.add("feedback:submit")
-
-        for dept in self.departments:
-            perms.update(p for p in dept.permissions if p in standing_allowed)
-
+        perms: set[str] = {"feedback:submit"}
+        if self.department_id is not None:
+            perms.add("documents:home_department_read")
+        if self.can_upload:
+            perms.add("documents:upload")
+        if self.can_download:
+            perms.add("documents:download")
         if any(g.grant_type == "executive_scope" for g in self.cross_department_grants):
             perms.add("documents:executive_scope_read")
         if any(g.grant_type == "cross_department" for g in self.cross_department_grants):
             perms.add("documents:cross_department_read")
         if self.authorized_scope_keys:
             perms.add("documents:case_or_project_read")
-
-        current_dept = self.active_department()
-        if current_dept is not None:
-            perms.update(current_dept.permissions)
         return perms
 
     def workspace_route(self) -> str:
@@ -95,8 +97,14 @@ class AuthSessionData(BaseModel):
             employee_code=self.employee_code,
             full_name=self.full_name,
             role_type=self.role_type,
+            role_tier=self.role_tier,
+            role_id=self.role_id,
+            role_code=self.role_code,
+            role_name=self.role_name,
+            department_id=self.department_id,
+            department_code=self.department_code,
+            department_name=self.department_name,
             active_department_id=self.active_department_id,
-            departments=self.departments,
             cross_department_grants=self.cross_department_grants,
             authorized_scope_keys=self.authorized_scope_keys,
             effective_permissions=sorted(self.effective_permissions()),

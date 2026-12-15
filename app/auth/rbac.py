@@ -53,7 +53,7 @@ async def get_db_session(
         role_type=current_session.role_type,
         active_department_id=current_session.active_department_id,
         authorized_department_ids=current_session.authorized_department_ids(),
-        active_role_ids=current_session.active_role_ids,
+        active_role_ids=current_session.active_role_ids(),
         authorized_scope_keys=current_session.authorized_scope_keys,
     )
     async for db in get_scoped_session(request.app.state.db_session_factory, ctx):
@@ -66,7 +66,7 @@ ScopedDbSession = Annotated[AsyncSession, Depends(get_db_session)]
 def require_permission(
     permission_code: str,
 ) -> Callable[..., Coroutine[Any, Any, AuthSessionData]]:
-    """FastAPI dependency enforcing an explicit atomic permission."""
+    """FastAPI dependency enforcing a condition-derived capability or admin permission."""
 
     async def _checker(current_session: CurrentSession) -> AuthSessionData:
         if permission_code not in current_session.effective_permissions():

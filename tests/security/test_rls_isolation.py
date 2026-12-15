@@ -214,7 +214,7 @@ async def test_citus_and_pgvector_extensions_with_rls_search(db_sessions) -> Non
                 tenant_id=ent["ast"].id,
                 department_id=ent["mech"].id,
                 title="Press X200 Torque Spec",
-                doc_type="drawing",
+                doc_type="specification",
                 scope_key="project:press-x200",
                 status="approved",
                 uploaded_by=ent["ast_mgr"].id,
@@ -349,7 +349,8 @@ async def test_four_read_permission_tiers_and_open_feedback_in_rls(db_sessions) 
     ent = await _load_asteron_and_kova_entities(owner_factory)
 
     x200_drawing_id = uuid.uuid4()
-    secret_rd_drawing_id = uuid.uuid4()
+    x200_spec_id = uuid.uuid4()
+    secret_rd_spec_id = uuid.uuid4()
     mech_budget_id = uuid.uuid4()
     kova_arch_id = uuid.uuid4()
     fb_id = uuid.uuid4()
@@ -368,11 +369,21 @@ async def test_four_read_permission_tiers_and_open_feedback_in_rls(db_sessions) 
                     uploaded_by=ent["ast_mgr"].id,
                 ),
                 Document(
-                    id=secret_rd_drawing_id,
+                    id=x200_spec_id,
                     tenant_id=ent["ast"].id,
                     department_id=ent["mech"].id,
-                    title="NextGen Prototype Spec",
-                    doc_type="drawing",
+                    title="Press X200 Commissioning Specification",
+                    doc_type="specification",
+                    scope_key="project:press-x200",
+                    status="approved",
+                    uploaded_by=ent["ast_mgr"].id,
+                ),
+                Document(
+                    id=secret_rd_spec_id,
+                    tenant_id=ent["ast"].id,
+                    department_id=ent["mech"].id,
+                    title="NextGen Prototype Specification",
+                    doc_type="specification",
                     scope_key="project:nextgen-secret",
                     status="approved",
                     uploaded_by=ent["ast_mgr"].id,
@@ -410,7 +421,7 @@ async def test_four_read_permission_tiers_and_open_feedback_in_rls(db_sessions) 
         async for session in get_scoped_session(app_factory, qdir_ctx):
             qdir_docs = {d.id for d in (await session.execute(select(Document))).scalars().all()}
             assert x200_drawing_id in qdir_docs
-            assert secret_rd_drawing_id in qdir_docs
+            assert x200_spec_id not in qdir_docs
             assert mech_budget_id not in qdir_docs
 
             session.add(
@@ -437,8 +448,12 @@ async def test_four_read_permission_tiers_and_open_feedback_in_rls(db_sessions) 
         )
         async for session in get_scoped_session(app_factory, maint_ctx):
             maint_docs = {d.id for d in (await session.execute(select(Document))).scalars().all()}
+            # Accessible via Excel cross-department grant (Mechanical drawings)
             assert x200_drawing_id in maint_docs
-            assert secret_rd_drawing_id not in maint_docs
+            # Accessible via scoped project grant (project:press-x200)
+            assert x200_spec_id in maint_docs
+            # Blocked: different project scope and excluded from cross-department drawing grant
+            assert secret_rd_spec_id not in maint_docs
             assert mech_budget_id not in maint_docs
 
         cto_ctx = DbSecurityContext(
@@ -458,12 +473,16 @@ async def test_four_read_permission_tiers_and_open_feedback_in_rls(db_sessions) 
                 {"id": fb_id},
             )
             await session.execute(
-                text("DELETE FROM knowledge_admin_schema.documents WHERE id IN (:d1, :d2, :d3, :d4)"),
+                text(
+                    "DELETE FROM knowledge_admin_schema.documents "
+                    "WHERE id IN (:d1, :d2, :d3, :d4, :d5)"
+                ),
                 {
                     "d1": x200_drawing_id,
-                    "d2": secret_rd_drawing_id,
-                    "d3": mech_budget_id,
-                    "d4": kova_arch_id,
+                    "d2": x200_spec_id,
+                    "d3": secret_rd_spec_id,
+                    "d4": mech_budget_id,
+                    "d5": kova_arch_id,
                 },
             )
 

@@ -3,6 +3,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+RoleType = Literal["super_admin", "content_admin", "employee"]
+RoleTier = Literal["super_admin", "content_admin", "executive", "lead", "staff"]
+
 
 class LoginRequest(BaseModel):
     """Single-step login payload using Tenant Code, Employee ID, and password."""
@@ -18,19 +21,6 @@ class SwitchDepartmentRequest(BaseModel):
     department_id: uuid.UUID
 
 
-class DepartmentMembershipInfo(BaseModel):
-    """Authorized department membership and its department-specific role."""
-
-    department_id: uuid.UUID
-    department_code: str
-    department_name: str
-    role_id: uuid.UUID
-    role_code: str
-    role_name: str
-    is_primary: bool
-    permissions: list[str]
-
-
 class CrossDepartmentGrantInfo(BaseModel):
     """Standing EXECUTIVE_SCOPE_READ or CROSS_DEPARTMENT_READ grant on a role."""
 
@@ -44,7 +34,7 @@ class CrossDepartmentGrantInfo(BaseModel):
 
 
 class AuthSessionResponse(BaseModel):
-    """Current authenticated user context and effective permissions."""
+    """Current authenticated user context and condition-derived permissions."""
 
     tenant_id: uuid.UUID
     tenant_code: str
@@ -52,9 +42,15 @@ class AuthSessionResponse(BaseModel):
     employee_id: uuid.UUID
     employee_code: str
     full_name: str
-    role_type: Literal["super_admin", "content_admin", "employee"]
+    role_type: RoleType
+    role_tier: RoleTier
+    role_id: uuid.UUID
+    role_code: str
+    role_name: str
+    department_id: uuid.UUID | None
+    department_code: str | None
+    department_name: str | None
     active_department_id: uuid.UUID | None
-    departments: list[DepartmentMembershipInfo]
     cross_department_grants: list[CrossDepartmentGrantInfo]
     authorized_scope_keys: list[str]
     effective_permissions: list[str]

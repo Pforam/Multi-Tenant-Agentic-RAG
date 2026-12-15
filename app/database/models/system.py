@@ -1,158 +1,132 @@
 import uuid
-from datetime import date, datetime
+from datetime import datetime
+from decimal import Decimal
 from typing import Any, ClassVar
 
-from sqlalchemy import (
-    BigInteger,
-    Date,
-    DateTime,
-    ForeignKey,
-    Integer,
-    String,
-    Text,
-    UniqueConstraint,
-    func,
-)
+from sqlalchemy import DateTime, ForeignKey, Integer, Numeric, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.database.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
-from app.database.models.org_admin import ORG_SCHEMA
-
-SYSTEM_SCHEMA = "system_schema"
+from app.database.base import Base
 
 
-class ChatThread(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Persistent per-employee chat thread scoped to tenant and department."""
+class ChatThread(Base):
+    """Logout-persistent conversation session owned by a single employee."""
 
     __tablename__ = "chat_threads"
-    __table_args__: ClassVar[dict[str, str]] = {"schema": SYSTEM_SCHEMA}
+    __table_args__: ClassVar[dict[str, Any]] = {"schema": "system_schema"}
 
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     tenant_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey(f"{ORG_SCHEMA}.tenants.id", ondelete="CASCADE"),
+        ForeignKey("org_admin_schema.tenants.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
-    department_id: Mapped[uuid.UUID] = mapped_column(
+    department_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey(f"{ORG_SCHEMA}.departments.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
+        ForeignKey("org_admin_schema.departments.id", ondelete="SET NULL"),
+        nullable=True,
     )
     employee_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey(f"{ORG_SCHEMA}.employees.id", ondelete="CASCADE"),
+        ForeignKey("org_admin_schema.employees.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
-    title: Mapped[str] = mapped_column(String(255), nullable=False, default="New Technical Chat")
+    title: Mapped[str] = mapped_column(String(250), default="New Conversation", nullable=False)
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
 
 
-class ChatMessage(UUIDPrimaryKeyMixin, Base):
-    """Individual prompt or assistant response inside a persistent chat thread."""
+class ChatMessage(Base):
+    """Single user prompt or assistant answer inside a chat thread."""
 
     __tablename__ = "chat_messages"
-    __table_args__: ClassVar[dict[str, str]] = {"schema": SYSTEM_SCHEMA}
+    __table_args__: ClassVar[dict[str, Any]] = {"schema": "system_schema"}
 
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     tenant_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey(f"{ORG_SCHEMA}.tenants.id", ondelete="CASCADE"),
+        ForeignKey("org_admin_schema.tenants.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
-    )
-    department_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey(f"{ORG_SCHEMA}.departments.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
-    employee_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey(f"{ORG_SCHEMA}.employees.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
     )
     thread_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey(f"{SYSTEM_SCHEMA}.chat_threads.id", ondelete="CASCADE"),
+        ForeignKey("system_schema.chat_threads.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
-    role: Mapped[str] = mapped_column(String(24), nullable=False)
+    sender_role: Mapped[str] = mapped_column(String(24), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
-    citations: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
-    attachment_rel_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    citations: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True, default=list)
     model_used: Mapped[str | None] = mapped_column(String(80), nullable=True)
-    input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-        server_default=func.now(),
+        DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
 
-class QuotaUsage(UUIDPrimaryKeyMixin, Base):
-    """Daily token accounting per department for quota enforcement."""
+class QuotaUsage(Base):
+    """Recorded AI token consumption rolled up against tenant daily/monthly limits."""
 
     __tablename__ = "quota_usage"
-    __table_args__ = (
-        UniqueConstraint(
-            "tenant_id",
-            "department_id",
-            "usage_date",
-            name="uq_quota_usage_tenant_dept_date",
-        ),
-        {"schema": SYSTEM_SCHEMA},
-    )
+    __table_args__: ClassVar[dict[str, Any]] = {"schema": "system_schema"}
 
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     tenant_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey(f"{ORG_SCHEMA}.tenants.id", ondelete="CASCADE"),
+        ForeignKey("org_admin_schema.tenants.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
-    department_id: Mapped[uuid.UUID] = mapped_column(
+    department_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey(f"{ORG_SCHEMA}.departments.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
+        ForeignKey("org_admin_schema.departments.id", ondelete="SET NULL"),
+        nullable=True,
     )
-    usage_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
-    tokens_used: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
+    employee_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("org_admin_schema.employees.id", ondelete="CASCADE"),
         nullable=False,
-        server_default=func.now(),
-        onupdate=func.now(),
+    )
+    model_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    estimated_cost_usd: Mapped[Decimal] = mapped_column(
+        Numeric(12, 6), default=Decimal("0.000000"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
 
-class AuditLog(UUIDPrimaryKeyMixin, Base):
-    """Append-only security and governance audit trail per tenant."""
+class AuditLog(Base):
+    """Tamper-evident hash-chained governance and security audit log."""
 
     __tablename__ = "audit_logs"
-    __table_args__: ClassVar[dict[str, str]] = {"schema": SYSTEM_SCHEMA}
+    __table_args__: ClassVar[dict[str, Any]] = {"schema": "system_schema"}
 
-    tenant_id: Mapped[uuid.UUID] = mapped_column(
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey(f"{ORG_SCHEMA}.tenants.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
+        ForeignKey("org_admin_schema.tenants.id", ondelete="CASCADE"),
+        nullable=True,
     )
     actor_employee_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey(f"{ORG_SCHEMA}.employees.id", ondelete="SET NULL"),
+        ForeignKey("org_admin_schema.employees.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
-    action: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
-    resource_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    actor_role: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    action: Mapped[str] = mapped_column(String(120), nullable=False)
+    resource_type: Mapped[str] = mapped_column(String(80), nullable=False)
     resource_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    details: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    details: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True, default=dict)
+    prev_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    entry_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-        server_default=func.now(),
+        DateTime(timezone=True), server_default=func.now(), nullable=False
     )
