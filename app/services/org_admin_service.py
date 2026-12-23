@@ -1,14 +1,16 @@
 import hashlib
 import json
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import redis.asyncio as aioredis
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.password import hash_password
-from app.auth.session_store import AuthSessionData
+from app.auth.password import generate_one_time_code, hash_one_time_code
+from app.auth.session_store import AuthSessionData, revoke_all_user_sessions
 from app.database.models import (
     AuditLog,
     Department,
@@ -26,6 +28,7 @@ from app.schemas.org_admin import (
     DepartmentResponse,
     DepartmentUpdateRequest,
     EmployeeCreateRequest,
+    EmployeeOnboardingResponse,
     EmployeeResponse,
     EmployeeUpdateRequest,
     RoleCreateRequest,
@@ -89,6 +92,25 @@ async def _record_audit(
             entry_hash=entry_hash,
         )
     )
+
+
+async def _revoke_sessions_for_role(
+    db: AsyncSession,
+    redis_client: aioredis.Redis,
+    tenant_id: uuid.UUID,
+    role_id: uuid.UUID,
+) -> None:
+    """Purge active Redis sessions for every employee currently assigned to role_id."""
+    emp_ids = (
+        await db.execute(
+            select(Employee.id).where(
+                Employee.tenant_id == tenant_id,
+                Employee.role_id == role_id,
+            )
+        )
+    ).scalars().all()
+    for emp_id in emp_ids:
+        await revoke_all_user_sessions(redis_client, tenant_id, emp_id)
 
 
 def _dept_to_response(dept: Department) -> DepartmentResponse:
@@ -323,8 +345,9 @@ async def update_role(
     session: AuthSessionData,
     role_id: uuid.UUID,
     payload: RoleUpdateRequest,
+    redis_client: aioredis.Redis,
 ) -> RoleResponse:
-    """Update title, tier, or capability flags on a custom role."""
+    """Update title, tier, or capability flags on a custom role and purge active sessions."""
     role = (
         await db.execute(
             select(Role).where(Role.tenant_id == session.tenant_id, Role.id == role_id)
@@ -367,6 +390,7 @@ async def update_role(
         )
         await db.flush()
         await db.refresh(role)
+        await _revoke_sessions_for_role(db, redis_client, session.tenant_id, role.id)
     return _role_to_response(role)
 
 
@@ -401,6 +425,7 @@ async def upsert_cross_department_grant(
     db: AsyncSession,
     session: AuthSessionData,
     payload: CrossDepartmentGrantRequest,
+    redis_client: aioredis.Redis,
 ) -> CrossDepartmentGrantResponse:
     """Create or update a standing executive or cross-department rule on a role."""
     role = (
@@ -482,6 +507,7 @@ async def upsert_cross_department_grant(
     )
     await db.flush()
     await db.refresh(grant)
+    await _revoke_sessions_for_role(db, redis_client, session.tenant_id, role.id)
 
     return CrossDepartmentGrantResponse(
         id=grant.id,
@@ -497,7 +523,10 @@ async def upsert_cross_department_grant(
 
 
 async def delete_cross_department_grant(
-    db: AsyncSession, session: AuthSessionData, grant_id: uuid.UUID
+    db: AsyncSession,
+    session: AuthSessionData,
+    grant_id: uuid.UUID,
+    redis_client: aioredis.Redis,
 ) -> None:
     """Remove a standing cross-department or executive grant."""
     grant = (
@@ -513,6 +542,7 @@ async def delete_cross_department_grant(
             status_code=status.HTTP_404_NOT_FOUND, detail="Cross-department grant not found."
         )
 
+    source_role_id = grant.source_role_id
     await db.delete(grant)
     await _record_audit(
         db,
@@ -520,9 +550,10 @@ async def delete_cross_department_grant(
         action="role_cross_department_grant.deleted",
         resource_type="role_cross_department_access",
         resource_id=str(grant_id),
-        details={"source_role_id": str(grant.source_role_id)},
+        details={"source_role_id": str(source_role_id)},
     )
     await db.flush()
+    await _revoke_sessions_for_role(db, redis_client, session.tenant_id, source_role_id)
 
 
 async def list_scoped_grants(
@@ -556,6 +587,7 @@ async def create_scoped_grant(
     db: AsyncSession,
     session: AuthSessionData,
     payload: ScopedGrantCreateRequest,
+    redis_client: aioredis.Redis,
 ) -> ScopedGrantResponse:
     """Bind a project, case, or patient scope_key to a role."""
     role = (
@@ -621,6 +653,7 @@ async def create_scoped_grant(
     )
     await db.flush()
     await db.refresh(grant)
+    await _revoke_sessions_for_role(db, redis_client, session.tenant_id, role.id)
 
     return ScopedGrantResponse(
         id=grant.id,
@@ -636,7 +669,10 @@ async def create_scoped_grant(
 
 
 async def delete_scoped_grant(
-    db: AsyncSession, session: AuthSessionData, grant_id: uuid.UUID
+    db: AsyncSession,
+    session: AuthSessionData,
+    grant_id: uuid.UUID,
+    redis_client: aioredis.Redis,
 ) -> None:
     """Remove a role-bound CASE_OR_PROJECT_READ grant."""
     grant = (
@@ -650,6 +686,8 @@ async def delete_scoped_grant(
     if grant is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scoped grant not found.")
 
+    role_id = grant.role_id
+    employee_id = grant.employee_id
     await db.delete(grant)
     await _record_audit(
         db,
@@ -660,6 +698,10 @@ async def delete_scoped_grant(
         details={"scope_key": grant.scope_key},
     )
     await db.flush()
+    if role_id is not None:
+        await _revoke_sessions_for_role(db, redis_client, session.tenant_id, role_id)
+    if employee_id is not None:
+        await revoke_all_user_sessions(redis_client, session.tenant_id, employee_id)
 
 
 async def _validate_employee_role_and_department(
@@ -727,6 +769,8 @@ def _employee_to_response(
         full_name=emp.full_name,
         email=emp.email,
         is_active=emp.is_active,
+        is_activated=emp.password_hash is not None,
+        access_expires_at=emp.access_expires_at,
         department_id=dept.id if dept else None,
         department_code=dept.code if dept else None,
         department_name=dept.name if dept else None,
@@ -756,9 +800,11 @@ async def create_employee(
     db: AsyncSession,
     session: AuthSessionData,
     payload: EmployeeCreateRequest,
-) -> EmployeeResponse:
-    """Onboard a new employee with a single role and optional home department."""
-    duplicate = (
+) -> EmployeeOnboardingResponse:
+    """Onboard a new employee with a one-time activation code (no admin-set password)."""
+    normalized_email = payload.email.strip().lower()
+
+    duplicate_code = (
         await db.execute(
             select(Employee).where(
                 Employee.tenant_id == session.tenant_id,
@@ -766,10 +812,24 @@ async def create_employee(
             )
         )
     ).scalar_one_or_none()
-    if duplicate is not None:
+    if duplicate_code is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Employee code '{payload.employee_code}' already exists in this organization.",
+        )
+
+    duplicate_email = (
+        await db.execute(
+            select(Employee).where(
+                Employee.tenant_id == session.tenant_id,
+                func.lower(Employee.email) == normalized_email,
+            )
+        )
+    ).scalar_one_or_none()
+    if duplicate_email is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Email '{normalized_email}' is already registered in this organization.",
         )
 
     role, dept = await _validate_employee_role_and_department(
@@ -779,14 +839,21 @@ async def create_employee(
         department_id=payload.department_id,
     )
 
+    plain_code = generate_one_time_code()
+    expires_at = datetime.now(UTC) + timedelta(hours=payload.activation_ttl_hours)
+
     emp = Employee(
         tenant_id=session.tenant_id,
         department_id=dept.id if dept else None,
         role_id=role.id,
         employee_code=payload.employee_code,
         full_name=payload.full_name.strip(),
-        email=payload.email.strip().lower(),
-        password_hash=hash_password(payload.initial_password),
+        email=normalized_email,
+        password_hash=None,
+        activation_code_hash=hash_one_time_code(plain_code),
+        activation_expires_at=expires_at,
+        activation_attempts=0,
+        access_expires_at=payload.access_expires_at,
         is_active=True,
     )
     db.add(emp)
@@ -800,13 +867,84 @@ async def create_employee(
         resource_id=str(emp.id),
         details={
             "employee_code": emp.employee_code,
+            "email": emp.email,
             "role_code": role.code,
             "department_id": str(dept.id) if dept else None,
+            "activation_expires_at": expires_at.isoformat(),
         },
     )
     await db.flush()
     await db.refresh(emp)
-    return _employee_to_response(emp, role, dept)
+    base = _employee_to_response(emp, role, dept)
+    return EmployeeOnboardingResponse(
+        **base.model_dump(),
+        activation_code=plain_code,
+        activation_expires_at=expires_at,
+    )
+
+
+async def issue_employee_reset_code(
+    db: AsyncSession,
+    session: AuthSessionData,
+    employee_id: uuid.UUID,
+    ttl_hours: int,
+    redis_client: aioredis.Redis,
+) -> EmployeeOnboardingResponse:
+    """Clear an employee's forgotten password, revoke live sessions, and issue a one-time reset code."""
+    row = (
+        await db.execute(
+            select(Employee, Role, Department)
+            .join(Role, Role.id == Employee.role_id)
+            .outerjoin(Department, Department.id == Employee.department_id)
+            .where(Employee.tenant_id == session.tenant_id, Employee.id == employee_id)
+        )
+    ).one_or_none()
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Employee not found.")
+
+    emp, role, dept = row
+
+    if emp.id == session.employee_id or role.role_tier == "content_admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Content Admin password resets are managed by the Platform Operator.",
+        )
+    
+    if not emp.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot issue a reset code for an inactive employee.",
+        )
+
+    plain_code = generate_one_time_code()
+    expires_at = datetime.now(UTC) + timedelta(hours=ttl_hours)
+
+    emp.password_hash = None
+    emp.activation_code_hash = hash_one_time_code(plain_code)
+    emp.activation_expires_at = expires_at
+    emp.activation_attempts = 0
+
+    await _record_audit(
+        db,
+        session,
+        action="employee.reset_code_issued",
+        resource_type="employee",
+        resource_id=str(emp.id),
+        details={
+            "employee_code": emp.employee_code,
+            "activation_expires_at": expires_at.isoformat(),
+        },
+    )
+    await db.flush()
+    await db.refresh(emp)
+    await revoke_all_user_sessions(redis_client, session.tenant_id, emp.id)
+
+    base = _employee_to_response(emp, role, dept)
+    return EmployeeOnboardingResponse(
+        **base.model_dump(),
+        activation_code=plain_code,
+        activation_expires_at=expires_at,
+    )
 
 
 async def update_employee(
@@ -814,8 +952,9 @@ async def update_employee(
     session: AuthSessionData,
     employee_id: uuid.UUID,
     payload: EmployeeUpdateRequest,
+    redis_client: aioredis.Redis,
 ) -> EmployeeResponse:
-    """Update an employee's name, active status, role, or home department."""
+    """Update an employee's profile, status, role, or department and purge stale Redis sessions."""
     row = (
         await db.execute(
             select(Employee, Role, Department)
@@ -841,10 +980,19 @@ async def update_employee(
                 detail="You cannot change your own Super Admin role.",
             )
 
+    security_changed = False
+
     if payload.full_name is not None:
         emp.full_name = payload.full_name.strip()
-    if payload.is_active is not None:
+    if payload.is_active is not None and payload.is_active != emp.is_active:
         emp.is_active = payload.is_active
+        security_changed = True
+    if payload.clear_access_expiry:
+        emp.access_expires_at = None
+        security_changed = True
+    elif payload.access_expires_at is not None:
+        emp.access_expires_at = payload.access_expires_at
+        security_changed = True
 
     target_role_id = payload.role_id if payload.role_id is not None else current_role.id
     if payload.clear_department:
@@ -861,6 +1009,8 @@ async def update_employee(
             role_id=target_role_id,
             department_id=target_dept_id,
         )
+        if new_role.id != emp.role_id or (new_dept.id if new_dept else None) != emp.department_id:
+            security_changed = True
         emp.role_id = new_role.id
         emp.department_id = new_dept.id if new_dept else None
     else:
@@ -877,10 +1027,15 @@ async def update_employee(
             "is_active": emp.is_active,
             "role_code": new_role.code,
             "department_id": str(new_dept.id) if new_dept else None,
+            "access_expires_at": emp.access_expires_at.isoformat() if emp.access_expires_at else None,
         },
     )
     await db.flush()
     await db.refresh(emp)
+
+    if security_changed:
+        await revoke_all_user_sessions(redis_client, session.tenant_id, emp.id)
+
     return _employee_to_response(emp, new_role, new_dept)
 
 

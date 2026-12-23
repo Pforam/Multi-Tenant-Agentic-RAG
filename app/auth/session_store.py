@@ -3,6 +3,7 @@ import uuid
 import redis.asyncio as aioredis
 from pydantic import BaseModel
 
+from app.config import get_settings
 from app.schemas.auth import (
     AuthSessionResponse,
     CrossDepartmentGrantInfo,
@@ -11,6 +12,9 @@ from app.schemas.auth import (
 )
 
 SESSION_KEY_PREFIX = "auth:session:"
+USER_SESSIONS_KEY_PREFIX = "auth:user_sessions:"
+# Nil UUID used only by the single Platform Operator (never matches any tenant or employee row).
+PLATFORM_SENTINEL_ID = uuid.UUID(int=0)
 
 
 class AuthSessionData(BaseModel):
@@ -48,15 +52,14 @@ class AuthSessionData(BaseModel):
     def effective_permissions(self) -> set[str]:
         """Derive effective permissions directly from role tier, capability flags, and grants."""
         if self.role_type == "super_admin":
+            return {"platform:manage_tenants"}
+
+        if self.role_type == "content_admin":
             return {
                 "org:manage_departments",
                 "org:manage_roles",
                 "org:manage_employees",
                 "org:manage_quotas",
-            }
-
-        if self.role_type == "content_admin":
-            return {
                 "documents:manage",
                 "documents:upload",
                 "documents:download",
@@ -116,28 +119,48 @@ def _session_key(jti: str) -> str:
     return f"{SESSION_KEY_PREFIX}{jti}"
 
 
+def _user_sessions_key(tenant_id: uuid.UUID, employee_id: uuid.UUID) -> str:
+    return f"{USER_SESSIONS_KEY_PREFIX}{tenant_id}:{employee_id}"
+
+
+def _effective_idle_ttl(max_ttl_seconds: int) -> int:
+    settings = get_settings()
+    idle_seconds = max(60, settings.session_idle_timeout_minutes * 60)
+    return min(max_ttl_seconds, idle_seconds)
+
+
 async def save_auth_session(
     redis_client: aioredis.Redis,
     session_data: AuthSessionData,
     ttl_seconds: int,
 ) -> None:
-    """Persist a new server-validated session in Redis."""
-    await redis_client.set(
-        _session_key(session_data.jti),
-        session_data.model_dump_json(),
-        ex=ttl_seconds,
-    )
+    """Persist a new server-validated session in Redis and index it under the user."""
+    idle_ttl = _effective_idle_ttl(ttl_seconds)
+    user_set_key = _user_sessions_key(session_data.tenant_id, session_data.employee_id)
+    pipe = redis_client.pipeline()
+    pipe.set(_session_key(session_data.jti), session_data.model_dump_json(), ex=idle_ttl)
+    pipe.sadd(user_set_key, session_data.jti)
+    pipe.expire(user_set_key, max(ttl_seconds, idle_ttl))
+    await pipe.execute()
 
 
 async def get_auth_session(
     redis_client: aioredis.Redis,
     jti: str,
+    *,
+    refresh_idle_ttl: bool = True,
 ) -> AuthSessionData | None:
-    """Load an active session from Redis; returns None if expired or revoked."""
-    raw = await redis_client.get(_session_key(jti))
+    """Load an active session from Redis and slide its idle expiration forward."""
+    key = _session_key(jti)
+    raw = await redis_client.get(key)
     if raw is None:
         return None
-    return AuthSessionData.model_validate_json(raw)
+    session_data = AuthSessionData.model_validate_json(raw)
+    if refresh_idle_ttl:
+        settings = get_settings()
+        idle_seconds = max(60, settings.session_idle_timeout_minutes * 60)
+        await redis_client.expire(key, idle_seconds)
+    return session_data
 
 
 async def update_active_department_in_session(
@@ -152,11 +175,34 @@ async def update_active_department_in_session(
     await redis_client.set(
         key,
         updated.model_dump_json(),
-        ex=ttl if ttl and ttl > 0 else 3600,
+        ex=ttl if ttl and ttl > 0 else 1800,
     )
     return updated
 
 
 async def revoke_auth_session(redis_client: aioredis.Redis, jti: str) -> None:
-    """Immediately invalidate a session on logout or privilege revocation."""
-    await redis_client.delete(_session_key(jti))
+    """Immediately invalidate a single session on logout."""
+    key = _session_key(jti)
+    raw = await redis_client.get(key)
+    pipe = redis_client.pipeline()
+    pipe.delete(key)
+    if raw is not None:
+        session_data = AuthSessionData.model_validate_json(raw)
+        pipe.srem(_user_sessions_key(session_data.tenant_id, session_data.employee_id), jti)
+    await pipe.execute()
+
+
+async def revoke_all_user_sessions(
+    redis_client: aioredis.Redis,
+    tenant_id: uuid.UUID,
+    employee_id: uuid.UUID,
+) -> int:
+    """Immediately invalidate every active session belonging to an employee."""
+    user_set_key = _user_sessions_key(tenant_id, employee_id)
+    jtis = await redis_client.smembers(user_set_key)
+    pipe = redis_client.pipeline()
+    for jti in jtis:
+        pipe.delete(_session_key(jti))
+    pipe.delete(user_set_key)
+    await pipe.execute()
+    return len(jtis)

@@ -1,18 +1,36 @@
 import uuid
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 RoleType = Literal["super_admin", "content_admin", "employee"]
 RoleTier = Literal["super_admin", "content_admin", "executive", "lead", "staff"]
 
 
 class LoginRequest(BaseModel):
-    """Single-step login payload using Tenant Code, Employee ID, and password."""
+    """Single-step login payload; omit tenant_code for the Platform Operator."""
+
+    tenant_code: str | None = Field(default=None, min_length=2, max_length=32)
+    employee_code: str = Field(min_length=2, max_length=64)
+    password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("tenant_code", mode="before")
+    @classmethod
+    def normalize_tenant_code(cls, value: object) -> object:
+        """Treat blank tenant codes as omitted so platform login works cleanly in Swagger UI."""
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
+
+
+class ActivatePasswordRequest(BaseModel):
+    """Self-service first-time activation or password reset using a one-time admin code."""
 
     tenant_code: str = Field(min_length=2, max_length=32)
     employee_code: str = Field(min_length=2, max_length=64)
-    password: str = Field(min_length=6, max_length=128)
+    activation_code: str = Field(min_length=6, max_length=32)
+    new_password: str = Field(min_length=8, max_length=128)
 
 
 class SwitchDepartmentRequest(BaseModel):

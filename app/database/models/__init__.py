@@ -5,6 +5,7 @@ from app.database.models.knowledge_admin import (
     DocumentVersion,
     DrawingAnnotation,
     Feedback,
+    KnowledgeMetadata,
 )
 from app.database.models.org_admin import (
     Department,
@@ -28,6 +29,7 @@ __all__ = [
     "DrawingAnnotation",
     "Employee",
     "Feedback",
+    "KnowledgeMetadata",
     "QuotaUsage",
     "Role",
     "RoleCrossDepartmentAccess",

@@ -5,6 +5,7 @@ from typing import Any, ClassVar
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     BigInteger,
+    Computed,
     DateTime,
     ForeignKey,
     Integer,
@@ -13,7 +14,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -114,7 +115,7 @@ class DocumentVersion(UUIDPrimaryKeyMixin, Base):
 
 
 class DocumentChunk(UUIDPrimaryKeyMixin, Base):
-    """Chunked text and pgvector embedding for approved documents (RLS enforced)."""
+    """Chunked text, tsvector index, and pgvector embedding for approved documents."""
 
     __tablename__ = "document_chunks"
     __table_args__ = (
@@ -153,7 +154,16 @@ class DocumentChunk(UUIDPrimaryKeyMixin, Base):
     chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     chunk_metadata: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
-    embedding: Mapped[list[float]] = mapped_column(Vector(1536), nullable=False)
+    embedding: Mapped[list[float]] = mapped_column(Vector(384), nullable=False)
+    content_tsv: Mapped[str | None] = mapped_column(
+        TSVECTOR,
+        Computed(
+            "setweight(to_tsvector('english', coalesce(chunk_metadata->>'title', '')), 'B') "
+            "|| setweight(to_tsvector('english', content), 'A')",
+            persisted=True,
+        ),
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

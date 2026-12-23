@@ -1,7 +1,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request, status
 
 from app.auth.rbac import ScopedDbSession, require_permission
 from app.auth.session_store import AuthSessionData
@@ -13,8 +13,10 @@ from app.schemas.org_admin import (
     DepartmentResponse,
     DepartmentUpdateRequest,
     EmployeeCreateRequest,
+    EmployeeOnboardingResponse,
     EmployeeResponse,
     EmployeeUpdateRequest,
+    ResetCodeRequest,
     RoleCreateRequest,
     RoleResponse,
     RoleUpdateRequest,
@@ -98,11 +100,14 @@ async def post_role(
 async def patch_role(
     role_id: uuid.UUID,
     payload: RoleUpdateRequest,
+    request: Request,
     session: ManageRolesSession,
     db: ScopedDbSession,
 ) -> RoleResponse:
     """Update title, tier, or capability flags on a custom role."""
-    return await org_admin_service.update_role(db, session, role_id, payload)
+    return await org_admin_service.update_role(
+        db, session, role_id, payload, request.app.state.redis_client
+    )
 
 
 # --- Role-Bound Cross-Department & Scoped Access ---
@@ -124,11 +129,14 @@ async def get_cross_department_grants(
 )
 async def post_cross_department_grant(
     payload: CrossDepartmentGrantRequest,
+    request: Request,
     session: ManageRolesSession,
     db: ScopedDbSession,
 ) -> CrossDepartmentGrantResponse:
     """Create or update a standing executive or cross-department rule on a role."""
-    return await org_admin_service.upsert_cross_department_grant(db, session, payload)
+    return await org_admin_service.upsert_cross_department_grant(
+        db, session, payload, request.app.state.redis_client
+    )
 
 
 @router.delete(
@@ -137,11 +145,14 @@ async def post_cross_department_grant(
 )
 async def delete_cross_department_grant(
     grant_id: uuid.UUID,
+    request: Request,
     session: ManageRolesSession,
     db: ScopedDbSession,
 ) -> None:
     """Remove a standing cross-department or executive read grant."""
-    await org_admin_service.delete_cross_department_grant(db, session, grant_id)
+    await org_admin_service.delete_cross_department_grant(
+        db, session, grant_id, request.app.state.redis_client
+    )
 
 
 @router.get("/scoped-grants", response_model=list[ScopedGrantResponse])
@@ -160,24 +171,30 @@ async def get_scoped_grants(
 )
 async def post_scoped_grant(
     payload: ScopedGrantCreateRequest,
+    request: Request,
     session: ManageRolesSession,
     db: ScopedDbSession,
 ) -> ScopedGrantResponse:
     """Bind a project, case, or patient scope_key to a role."""
-    return await org_admin_service.create_scoped_grant(db, session, payload)
+    return await org_admin_service.create_scoped_grant(
+        db, session, payload, request.app.state.redis_client
+    )
 
 
 @router.delete("/scoped-grants/{grant_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_scoped_grant(
     grant_id: uuid.UUID,
+    request: Request,
     session: ManageRolesSession,
     db: ScopedDbSession,
 ) -> None:
     """Remove a scoped access grant."""
-    await org_admin_service.delete_scoped_grant(db, session, grant_id)
+    await org_admin_service.delete_scoped_grant(
+        db, session, grant_id, request.app.state.redis_client
+    )
 
 
-# --- Employees (Single Role & Department) ---
+# --- Employees (Passwordless Onboarding & Reset Codes) ---
 
 
 @router.get("/employees", response_model=list[EmployeeResponse])
@@ -189,25 +206,50 @@ async def get_employees(
     return await org_admin_service.list_employees(db, session)
 
 
-@router.post("/employees", response_model=EmployeeResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/employees",
+    response_model=EmployeeOnboardingResponse,
+    status_code=status.HTTP_201_CREATED,
+)
 async def post_employee(
     payload: EmployeeCreateRequest,
     session: ManageEmployeesSession,
     db: ScopedDbSession,
-) -> EmployeeResponse:
-    """Onboard a new employee with a single role and optional home department."""
+) -> EmployeeOnboardingResponse:
+    """Onboard a new employee and return their one-time activation code."""
     return await org_admin_service.create_employee(db, session, payload)
+
+
+@router.post(
+    "/employees/{employee_id}/reset-code",
+    response_model=EmployeeOnboardingResponse,
+)
+async def post_employee_reset_code(
+    employee_id: uuid.UUID,
+    request: Request,
+    session: ManageEmployeesSession,
+    db: ScopedDbSession,
+    payload: ResetCodeRequest | None = None,
+) -> EmployeeOnboardingResponse:
+    """Clear an employee's forgotten password, revoke live sessions, and issue a reset code."""
+    ttl = payload.activation_ttl_hours if payload is not None else 24
+    return await org_admin_service.issue_employee_reset_code(
+        db, session, employee_id, ttl, request.app.state.redis_client
+    )
 
 
 @router.patch("/employees/{employee_id}", response_model=EmployeeResponse)
 async def patch_employee(
     employee_id: uuid.UUID,
     payload: EmployeeUpdateRequest,
+    request: Request,
     session: ManageEmployeesSession,
     db: ScopedDbSession,
 ) -> EmployeeResponse:
     """Update an employee's active status, role, or home department."""
-    return await org_admin_service.update_employee(db, session, employee_id, payload)
+    return await org_admin_service.update_employee(
+        db, session, employee_id, payload, request.app.state.redis_client
+    )
 
 
 # --- Tenant Token Quota & Audit Logs ---

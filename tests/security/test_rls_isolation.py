@@ -6,6 +6,7 @@ import pytest_asyncio
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 
+from app.auth.session_store import PLATFORM_SENTINEL_ID
 from app.config import get_settings
 from app.database.models import (
     ChatThread,
@@ -85,13 +86,6 @@ async def _load_asteron_and_kova_entities(owner_factory):
             )
         ).scalar_one()
 
-        ast_admin = (
-            await session.execute(
-                select(Employee).where(
-                    Employee.tenant_id == ast.id, Employee.employee_code == "AST_ADMIN"
-                )
-            )
-        ).scalar_one()
         ast_cadmin = (
             await session.execute(
                 select(Employee).where(
@@ -171,7 +165,6 @@ async def _load_asteron_and_kova_entities(owner_factory):
             "maint": maint,
             "fin": fin,
             "kova_eng": kova_eng,
-            "ast_admin": ast_admin,
             "ast_cadmin": ast_cadmin,
             "ast_mgr": ast_mgr,
             "ast_qdir": ast_qdir,
@@ -205,7 +198,7 @@ async def test_citus_and_pgvector_extensions_with_rls_search(db_sessions) -> Non
     doc_id = uuid.uuid4()
     ver_id = uuid.uuid4()
     chunk_id = uuid.uuid4()
-    sample_vec = [0.01] * 1536
+    sample_vec = [0.01] * 384
 
     async with owner_factory() as session, session.begin():
         session.add(
@@ -250,6 +243,7 @@ async def test_citus_and_pgvector_extensions_with_rls_search(db_sessions) -> Non
         )
 
     try:
+        # Finance may see its own seeded chunks, never the Mechanical project chunk
         fin_ctx = DbSecurityContext(
             tenant_id=ent["ast"].id,
             employee_id=ent["ast_fin"].id,
@@ -263,8 +257,10 @@ async def test_citus_and_pgvector_extensions_with_rls_search(db_sessions) -> Non
                     select(DocumentChunk).order_by(DocumentChunk.embedding.cosine_distance(sample_vec))
                 )
             ).scalars().all()
-            assert chunks == []
+            assert chunk_id not in {c.id for c in chunks}
+            assert all(c.department_id == ent["fin"].id for c in chunks)
 
+        # Maintenance Manager sees the Mechanical chunk via project:press-x200 scope
         maint_ctx = DbSecurityContext(
             tenant_id=ent["ast"].id,
             employee_id=ent["ast_maint"].id,
@@ -280,8 +276,7 @@ async def test_citus_and_pgvector_extensions_with_rls_search(db_sessions) -> Non
                     select(DocumentChunk).order_by(DocumentChunk.embedding.cosine_distance(sample_vec))
                 )
             ).scalars().all()
-            assert len(chunks) == 1
-            assert chunks[0].id == chunk_id
+            assert chunk_id in {c.id for c in chunks}
     finally:
         async with owner_factory() as session, session.begin():
             await session.execute(
@@ -292,7 +287,7 @@ async def test_citus_and_pgvector_extensions_with_rls_search(db_sessions) -> Non
 
 @pytest.mark.asyncio
 async def test_super_admin_has_zero_access_to_knowledge_schema(db_sessions) -> None:
-    """Super Admin receives 0 rows on SELECT and is blocked from INSERT on documents."""
+    """Platform Operator / super_admin receives 0 rows on SELECT and cannot INSERT documents."""
     owner_factory, app_factory = db_sessions
     ent = await _load_asteron_and_kova_entities(owner_factory)
 
@@ -312,28 +307,35 @@ async def test_super_admin_has_zero_access_to_knowledge_schema(db_sessions) -> N
         )
 
     try:
-        super_ctx = DbSecurityContext(
-            tenant_id=ent["ast"].id,
-            employee_id=ent["ast_admin"].id,
+        platform_ctx = DbSecurityContext(
+            tenant_id=PLATFORM_SENTINEL_ID,
+            employee_id=PLATFORM_SENTINEL_ID,
             role_type="super_admin",
         )
-        async for session in get_scoped_session(app_factory, super_ctx):
-            docs = (await session.execute(select(Document))).scalars().all()
-            assert docs == []
+        tenant_super_ctx = DbSecurityContext(
+            tenant_id=ent["ast"].id,
+            employee_id=PLATFORM_SENTINEL_ID,
+            role_type="super_admin",
+        )
+        for ctx in (platform_ctx, tenant_super_ctx):
+            async for session in get_scoped_session(app_factory, ctx):
+                docs = (await session.execute(select(Document))).scalars().all()
+                assert docs == []
 
-        with pytest.raises(DBAPIError):
-            async for session in get_scoped_session(app_factory, super_ctx):
-                session.add(
-                    Document(
-                        tenant_id=ent["ast"].id,
-                        department_id=ent["mech"].id,
-                        title="Illegal Super Admin Upload",
-                        doc_type="sop",
-                        status="pending",
-                        uploaded_by=ent["ast_admin"].id,
+            # Use a valid employee UUID for uploaded_by so FK errors cannot mask an RLS bypass.
+            with pytest.raises(DBAPIError):
+                async for session in get_scoped_session(app_factory, ctx):
+                    session.add(
+                        Document(
+                            tenant_id=ent["ast"].id,
+                            department_id=ent["mech"].id,
+                            title="Illegal Super Admin Upload",
+                            doc_type="sop",
+                            status="pending",
+                            uploaded_by=ent["ast_cadmin"].id,
+                        )
                     )
-                )
-                await session.flush()
+                    await session.flush()
     finally:
         async with owner_factory() as session, session.begin():
             await session.execute(

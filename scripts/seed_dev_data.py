@@ -413,13 +413,6 @@ async def seed() -> None:
             await _ensure_runtime_db_role(session)
             await session.execute(delete(Tenant).where(Tenant.code.in_(["ABC", "XYZ"])))
 
-            super_admin_role = await _get_system_role(
-                session,
-                "super_admin",
-                role_tier="super_admin",
-                can_upload=False,
-                can_download=False,
-            )
             content_admin_role = await _get_system_role(
                 session,
                 "content_admin",
@@ -522,15 +515,6 @@ async def seed() -> None:
                 session,
                 tenant=kova,
                 department=None,
-                role=super_admin_role,
-                employee_code="KOVA_ADMIN",
-                full_name="Anita Desai",
-                email="anita@kova.example",
-            )
-            await _upsert_employee(
-                session,
-                tenant=kova,
-                department=None,
                 role=content_admin_role,
                 employee_code="KOVA_CADMIN",
                 full_name="Vikram Shah",
@@ -570,15 +554,6 @@ async def seed() -> None:
 
             # --- COMP002: Navjeevan Healthcare Ltd. ---
             nav = tenants["COMP002"]
-            await _upsert_employee(
-                session,
-                tenant=nav,
-                department=None,
-                role=super_admin_role,
-                employee_code="NAV_ADMIN",
-                full_name="Dr. Suresh Rao",
-                email="suresh@navjeevan.example",
-            )
             await _upsert_employee(
                 session,
                 tenant=nav,
@@ -629,15 +604,6 @@ async def seed() -> None:
                 ("Maintenance & Utilities", "Maintenance Manager")
             ]
 
-            await _upsert_employee(
-                session,
-                tenant=ast,
-                department=None,
-                role=super_admin_role,
-                employee_code="AST_ADMIN",
-                full_name="Rajeshwari Menon",
-                email="admin@asteron.example",
-            )
             await _upsert_employee(
                 session,
                 tenant=ast,

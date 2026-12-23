@@ -9,11 +9,15 @@ from app.database.models import Department, Tenant
 from app.database.session import create_engine_and_sessionmaker
 from app.main import app
 
+TEST_PLATFORM_PASSWORD = "TestPlatformPass#2026"
+
 
 @pytest_asyncio.fixture
-async def api_client():
+async def api_client(monkeypatch: pytest.MonkeyPatch):
     """Provide an AsyncClient wired to FastAPI with live PostgreSQL and Redis state."""
     settings = get_settings()
+    monkeypatch.setattr(settings, "platform_admin_password", TEST_PLATFORM_PASSWORD)
+
     engine, session_factory = create_engine_and_sessionmaker(settings.database_url)
     redis_client = aioredis.from_url(settings.redis_url, decode_responses=True)
     app.state.db_engine = engine
@@ -42,6 +46,37 @@ async def _get_asteron_department_ids() -> dict[str, str]:
             return {d.name: str(d.id) for d in depts}
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_employee_code_login_and_tenant_isolation(api_client: AsyncClient) -> None:
+    """Employees sign in with Employee ID; email login and wrong-tenant logins are rejected."""
+    by_code = await api_client.post(
+        "/api/auth/login",
+        json={"tenant_code": "COMP003", "employee_code": "AST_MGR", "password": "Password123!"},
+    )
+    assert by_code.status_code == 200
+    assert by_code.json()["session"]["employee_code"] == "AST_MGR"
+
+    by_email = await api_client.post(
+        "/api/auth/login",
+        json={
+            "tenant_code": "COMP003",
+            "employee_code": "rohan@asteron.example",
+            "password": "Password123!",
+        },
+    )
+    assert by_email.status_code == 401
+
+    wrong_tenant = await api_client.post(
+        "/api/auth/login",
+        json={
+            "tenant_code": "COMP001",
+            "employee_code": "AST_MGR",
+            "password": "Password123!",
+        },
+    )
+    assert wrong_tenant.status_code == 401
 
 
 @pytest.mark.asyncio
@@ -115,8 +150,10 @@ async def test_curated_upload_and_cross_department_permissions(api_client: Async
 
 
 @pytest.mark.asyncio
-async def test_executive_scope_and_super_admin_boundaries(api_client: AsyncClient) -> None:
-    """Kova CTO gets EXECUTIVE_SCOPE_READ + feedback:submit; Super Admin has zero document/feedback access."""
+async def test_executive_scope_and_platform_operator_boundaries(api_client: AsyncClient) -> None:
+    """Kova CTO gets executive read; Platform Operator manages tenants; Content Admin owns org."""
+    settings = get_settings()
+
     cto_res = await api_client.post(
         "/api/auth/login",
         json={"tenant_code": "COMP001", "employee_code": "KOVA_CTO", "password": "Password123!"},
@@ -129,18 +166,49 @@ async def test_executive_scope_and_super_admin_boundaries(api_client: AsyncClien
     assert "feedback:submit" in cto_session["effective_permissions"]
     assert len(cto_session["cross_department_grants"]) == 4
 
-    admin_res = await api_client.post(
+    legacy_admin_res = await api_client.post(
         "/api/auth/login",
         json={"tenant_code": "COMP001", "employee_code": "KOVA_ADMIN", "password": "Password123!"},
     )
-    assert admin_res.status_code == 200
-    admin_body = admin_res.json()
-    admin_headers = {"Authorization": f"Bearer {admin_body['access_token']}"}
-    assert admin_body["session"]["workspace_route"] == "/super-admin"
-    assert "feedback:submit" not in admin_body["session"]["effective_permissions"]
-    assert (await api_client.get("/api/auth/check/org-admin", headers=admin_headers)).status_code == 200
+    assert legacy_admin_res.status_code == 401
+
+    platform_res = await api_client.post(
+        "/api/auth/login",
+        json={
+            "employee_code": settings.platform_admin_code,
+            "password": settings.platform_admin_password,
+        },
+    )
+    assert platform_res.status_code == 200
+    platform_body = platform_res.json()
+    platform_headers = {"Authorization": f"Bearer {platform_body['access_token']}"}
+    assert platform_body["session"]["tenant_code"] == "PLATFORM"
+    assert platform_body["session"]["workspace_route"] == "/super-admin"
+    assert set(platform_body["session"]["effective_permissions"]) == {"platform:manage_tenants"}
+    assert "feedback:submit" not in platform_body["session"]["effective_permissions"]
     assert (
-        await api_client.get("/api/auth/check/document-upload", headers=admin_headers)
+        await api_client.get("/api/platform/tenants", headers=platform_headers)
+    ).status_code == 200
+    assert (
+        await api_client.get("/api/auth/check/org-admin", headers=platform_headers)
+    ).status_code == 403
+    assert (
+        await api_client.get("/api/auth/check/document-upload", headers=platform_headers)
+    ).status_code == 403
+
+    cadmin_res = await api_client.post(
+        "/api/auth/login",
+        json={"tenant_code": "COMP001", "employee_code": "KOVA_CADMIN", "password": "Password123!"},
+    )
+    assert cadmin_res.status_code == 200
+    cadmin_body = cadmin_res.json()
+    cadmin_headers = {"Authorization": f"Bearer {cadmin_body['access_token']}"}
+    assert cadmin_body["session"]["workspace_route"] == "/content-admin"
+    assert (
+        await api_client.get("/api/auth/check/org-admin", headers=cadmin_headers)
+    ).status_code == 200
+    assert (
+        await api_client.get("/api/platform/tenants", headers=cadmin_headers)
     ).status_code == 403
 
 

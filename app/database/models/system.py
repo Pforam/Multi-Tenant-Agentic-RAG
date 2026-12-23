@@ -34,6 +34,16 @@ class ChatThread(Base):
     )
     title: Mapped[str] = mapped_column(String(250), default="New Conversation", nullable=False)
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_summarized_message_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "system_schema.chat_messages.id",
+            ondelete="SET NULL",
+            use_alter=True,
+            name="fk_chat_threads_last_summarized_msg",
+        ),
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -59,10 +69,12 @@ class ChatMessage(Base):
         ForeignKey("system_schema.chat_threads.id", ondelete="CASCADE"),
         nullable=False,
     )
-    sender_role: Mapped[str] = mapped_column(String(24), nullable=False)
+    role: Mapped[str] = mapped_column(String(24), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
-    citations: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True, default=list)
-    model_used: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    citations: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        JSONB, nullable=True, default=list
+    )
+    agent_used: Mapped[str | None] = mapped_column(String(80), nullable=True)
     input_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     output_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_at: Mapped[datetime] = mapped_column(

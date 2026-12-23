@@ -132,24 +132,27 @@ class ScopedGrantResponse(BaseModel):
 
 
 class EmployeeCreateRequest(BaseModel):
-    """Payload for onboarding an employee with a single role and optional home department."""
+    """Payload for onboarding an employee without setting their password."""
 
     employee_code: str = Field(min_length=2, max_length=64, pattern=r"^[A-Z0-9_-]+$")
     full_name: str = Field(min_length=2, max_length=200)
     email: str = Field(min_length=5, max_length=255, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-    initial_password: str = Field(min_length=10, max_length=128)
     role_id: uuid.UUID
     department_id: uuid.UUID | None = None
+    access_expires_at: datetime | None = None
+    activation_ttl_hours: int = Field(default=48, ge=1, le=168)
 
 
 class EmployeeUpdateRequest(BaseModel):
-    """Updates an employee's active status, role, or home department."""
+    """Updates an employee's active status, role, home department, or access expiry."""
 
     full_name: str | None = Field(default=None, min_length=2, max_length=200)
     is_active: bool | None = None
     role_id: uuid.UUID | None = None
     department_id: uuid.UUID | None = None
     clear_department: bool = False
+    access_expires_at: datetime | None = None
+    clear_access_expiry: bool = False
 
 
 class EmployeeResponse(BaseModel):
@@ -161,6 +164,8 @@ class EmployeeResponse(BaseModel):
     full_name: str
     email: str
     is_active: bool
+    is_activated: bool
+    access_expires_at: datetime | None
     department_id: uuid.UUID | None
     department_code: str | None
     department_name: str | None
@@ -169,6 +174,19 @@ class EmployeeResponse(BaseModel):
     role_name: str
     role_tier: str
     created_at: datetime
+
+
+class EmployeeOnboardingResponse(EmployeeResponse):
+    """Returned once upon onboarding or reset-code issuance with the single-use code."""
+
+    activation_code: str
+    activation_expires_at: datetime
+
+
+class ResetCodeRequest(BaseModel):
+    """Optional TTL override when issuing a one-time password reset code."""
+
+    activation_ttl_hours: int = Field(default=24, ge=1, le=168)
 
 
 class TenantQuotaUpdateRequest(BaseModel):

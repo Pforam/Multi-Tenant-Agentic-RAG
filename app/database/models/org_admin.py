@@ -6,6 +6,7 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -21,7 +22,7 @@ ORG_SCHEMA = "org_admin_schema"
 
 
 class Tenant(Base):
-    """Client organization with tenant-level daily and monthly AI token limits."""
+    """Client organization with tenant-level AI token limits and optional BYOK key."""
 
     __tablename__ = "tenants"
     __table_args__: ClassVar[dict[str, Any]] = {"schema": ORG_SCHEMA}
@@ -32,6 +33,11 @@ class Tenant(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     daily_token_limit: Mapped[int] = mapped_column(Integer, default=1_000_000, nullable=False)
     monthly_token_limit: Mapped[int] = mapped_column(Integer, default=25_000_000, nullable=False)
+    anthropic_api_key_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    anthropic_api_key_hint: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    anthropic_api_key_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -100,11 +106,17 @@ class Role(Base):
 
 
 class Employee(Base):
-    """Employee account with single home department_id and role_id."""
+    """Employee account with single home department, role, and self-service password activation."""
 
     __tablename__ = "employees"
     __table_args__: ClassVar[tuple[Any, ...]] = (
         UniqueConstraint("tenant_id", "employee_code", name="uq_employees_tenant_code"),
+        Index(
+            "uq_employees_tenant_email_lower",
+            "tenant_id",
+            func.lower("email"),
+            unique=True,
+        ),
         {"schema": ORG_SCHEMA},
     )
 
@@ -127,7 +139,15 @@ class Employee(Base):
     employee_code: Mapped[str] = mapped_column(String(64), nullable=False)
     full_name: Mapped[str] = mapped_column(String(200), nullable=False)
     email: Mapped[str] = mapped_column(String(255), nullable=False)
-    password_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    password_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+    activation_code_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+    activation_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    activation_attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    access_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
@@ -200,6 +220,21 @@ class ScopedAccessAssignment(Base):
     )
     can_download: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     can_search_rag: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+class PlatformOperator(Base):
+    """Single cross-tenant Platform Operator (Super Admin) account."""
+
+    __tablename__ = "platform_operators"
+    __table_args__: ClassVar[dict[str, Any]] = {"schema": ORG_SCHEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    username: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
