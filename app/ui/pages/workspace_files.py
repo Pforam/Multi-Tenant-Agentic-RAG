@@ -411,6 +411,35 @@ def build_files_panel(
             _render_preview_body()
             return
 
+        if kind == "docx":
+            chunk_res = await api_request(
+                "GET",
+                f"/api/documents/{doc_id}/chunks/preview",
+                token=token,
+                params={"version_id": ver["id"]},
+            )
+            if int(preview_ctx["seq"]) != ticket:
+                return
+            if bounce_if_unauthorized(chunk_res):
+                preview_dialog.close()
+                return
+            if not chunk_res.ok or not isinstance(chunk_res.data, dict):
+                preview_ctx["loading"] = False
+                preview_ctx["error"] = chunk_res.detail or "Could not load document preview."
+                _render_preview_body()
+                return
+            chunks = chunk_res.data.get("chunks") or []
+            extracted = "\n\n".join(
+                str(c.get("content", "")).strip()
+                for c in chunks
+                if isinstance(c, dict) and str(c.get("content", "")).strip()
+            )
+            preview_ctx["text"] = extracted[:_MAX_TEXT_PREVIEW_CHARS]
+            preview_ctx["truncated"] = len(extracted) > _MAX_TEXT_PREVIEW_CHARS
+            preview_ctx["loading"] = False
+            _render_preview_body()
+            return
+
         res = await api_download_bytes(
             f"/api/documents/{doc_id}/preview",
             token=token,
@@ -442,29 +471,6 @@ def build_files_panel(
             _render_preview_body()
             b64_data = base64.b64encode(raw_bytes).decode("ascii")
             ui.run_javascript(_render_blob_js(ticket, kind, norm_mime, filename, b64_data))
-            return
-
-        if kind == "docx":
-            try:
-                extracted = _extract_docx_text(raw_bytes)
-            except (
-                zipfile.BadZipFile,
-                zipfile.LargeZipFile,
-                KeyError,
-                ET.ParseError,
-                ValueError,
-            ) as exc:
-                logger.warning("DOCX inline preview failed for %s: %s", filename, exc)
-                preview_ctx["loading"] = False
-                preview_ctx["notice"] = (
-                    f"Could not extract text from this DOCX file. {fallback_hint}"
-                )
-                _render_preview_body()
-                return
-            preview_ctx["text"] = extracted[:_MAX_TEXT_PREVIEW_CHARS]
-            preview_ctx["truncated"] = len(extracted) > _MAX_TEXT_PREVIEW_CHARS
-            preview_ctx["loading"] = False
-            _render_preview_body()
             return
 
         decoded = raw_bytes.decode("utf-8", errors="replace")
@@ -549,7 +555,6 @@ def build_files_panel(
                 f"Rev {detail.get('current_revision_number', 1)} ({detail.get('status', '')})"
             ).classes("text-xs text-slate-500 mb-3")
 
-
             def make_dl(ver: dict[str, Any]) -> Callable[[], Awaitable[None]]:
                 async def _handler() -> None:
                     await _download_version_bytes(doc_id, ver)
@@ -573,29 +578,31 @@ def build_files_panel(
                     if st == "approved"
                     else ("warning" if st == "pending" else "grey-6")
                 )
-                with ui.row().classes(
-                    "w-full p-3 border border-slate-200 rounded-lg mb-2 items-center gap-3 wrap"
+                with (
+                    ui.row().classes(
+                        "w-full p-3 border border-slate-200 rounded-lg mb-2 items-center gap-3 wrap"
+                    ),
+                    ui.column().classes("flex-1 min-w-[200px] gap-0"),
                 ):
-                    with ui.column().classes("flex-1 min-w-[200px] gap-0"):
-                        with ui.row().classes("items-center gap-2"):
-                            ui.label(f"Rev {ver.get('revision_number')}").classes(
-                                "text-sm font-bold text-slate-800"
-                            )
-                            ui.badge(st, color=color).classes("text-[10px]")
-                            ui.label(format_file_size(ver.get("file_size_bytes"))).classes(
-                                "text-xs text-slate-500"
-                            )
-                        ui.label(orig_name).classes("text-xs text-slate-600 font-mono")
-                        if allow_download:
-                            ui.button("Download", icon="download", on_click=make_dl(ver)).props(
-                                "dense outline size=sm color=primary"
-                            )
-                        if is_image:
-                            ui.button(
-                                "Annotate",
-                                icon="draw",
-                                on_click=make_canvas_jump(str(ver["id"])),
-                            ).props("dense outline size=sm color=teal")
+                    with ui.row().classes("items-center gap-2"):
+                        ui.label(f"Rev {ver.get('revision_number')}").classes(
+                            "text-sm font-bold text-slate-800"
+                        )
+                        ui.badge(st, color=color).classes("text-[10px]")
+                        ui.label(format_file_size(ver.get("file_size_bytes"))).classes(
+                            "text-xs text-slate-500"
+                        )
+                    ui.label(orig_name).classes("text-xs text-slate-600 font-mono")
+                    if allow_download:
+                        ui.button("Download", icon="download", on_click=make_dl(ver)).props(
+                            "dense outline size=sm color=primary"
+                        )
+                    if is_image:
+                        ui.button(
+                            "Annotate",
+                            icon="draw",
+                            on_click=make_canvas_jump(str(ver["id"])),
+                        ).props("dense outline size=sm color=teal")
 
             if allow_upload and is_home_dept:
                 ui.separator().classes("my-3")

@@ -1,290 +1,200 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, Query, Response, status
 
-from app.auth.rbac import (
-    CurrentSession,
-    ScopedDbSession,
-    forbid_super_admin,
-    require_permission,
+from app.auth.rbac import CurrentSession, ScopedDbSession, forbid_super_admin
+from app.schemas.drawings import (
+    AnnotationStatus,
+    DrawingAnnotationCreateRequest,
+    DrawingAnnotationResponse,
+    DrawingAnnotationUpdateRequest,
+    DrawingAssetResponse,
+    DrawingSuggestNotesRequest,
+    DrawingSuggestNotesResponse,
 )
-from app.auth.session_store import AuthSessionData
-from app.schemas.documents import (
-    DocumentChunkPreviewResponse,
-    DocumentDetailResponse,
-    DocumentIndexResponse,
-    DocumentResponse,
-    DocumentSearchRequest,
-    DocumentSearchResponse,
-    DocumentUploadResponse,
-    PendingRevisionResponse,
-    RevisionActionResponse,
-    RevisionDecisionRequest,
-    RevisionRejectRequest,
-)
-from app.services import document_service
+from app.services import drawing_service
 
 router = APIRouter(
-    prefix="/api/documents",
-    tags=["Documents & Storage"],
+    prefix="/api/drawings",
+    tags=["Drawings & Annotations"],
     dependencies=[Depends(forbid_super_admin)],
 )
 
-UploadSession = Annotated[AuthSessionData, Depends(require_permission("documents:upload"))]
-DownloadSession = Annotated[AuthSessionData, Depends(require_permission("documents:download"))]
-ManageDocsSession = Annotated[AuthSessionData, Depends(require_permission("documents:manage"))]
 
-
-@router.post(
-    "/upload",
-    response_model=DocumentUploadResponse,
-    status_code=status.HTTP_201_CREATED,
-)
-async def post_upload_document(
-    session: UploadSession,
-    db: ScopedDbSession,
-    file: Annotated[UploadFile, File(...)],
-    title: Annotated[str, Form(...)],
-    doc_type: Annotated[str, Form()] = "other",
-    department_id: Annotated[uuid.UUID | None, Form()] = None,
-    scope_key: Annotated[str | None, Form()] = None,
-    change_notes: Annotated[str | None, Form()] = None,
-) -> DocumentUploadResponse:
-    """Upload a document into tenant-isolated storage (pending for leads, approved for admin)."""
-    return await document_service.upload_document(
-        db,
-        session,
-        file=file,
-        title=title,
-        doc_type=doc_type,
-        department_id=department_id,
-        scope_key=scope_key,
-        change_notes=change_notes,
-    )
-
-
-@router.post("/search", response_model=DocumentSearchResponse)
-async def post_search_documents(
-    payload: DocumentSearchRequest,
-    session: CurrentSession,
-    db: ScopedDbSession,
-) -> DocumentSearchResponse:
-    """Search approved document chunks visible to the caller via pgvector cosine similarity."""
-    return await document_service.search_approved_chunks(db, session, payload)
-
-
-@router.get("/pending", response_model=list[PendingRevisionResponse])
-async def get_pending_revisions(
-    session: ManageDocsSession,
-    db: ScopedDbSession,
-    department_id: uuid.UUID | None = None,
-    limit: Annotated[int, Query(ge=1, le=200)] = 100,
-) -> list[PendingRevisionResponse]:
-    """List pending new documents and revisions awaiting Content Admin review."""
-    return await document_service.list_pending_revisions(
-        db,
-        session,
-        department_id=department_id,
-        limit=limit,
-    )
-
-
-@router.get("", response_model=list[DocumentResponse])
-async def get_documents(
+@router.get("/assets", response_model=list[DrawingAssetResponse])
+async def get_drawing_assets(
     session: CurrentSession,
     db: ScopedDbSession,
     department_id: uuid.UUID | None = None,
     doc_type: str | None = None,
-    status_filter: Annotated[str | None, Query(alias="status")] = None,
-    scope_key: str | None = None,
+    only_images: bool = False,
+    include_all_revisions: bool = False,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
-) -> list[DocumentResponse]:
-    """List documents visible to the authenticated user under PostgreSQL RLS."""
-    return await document_service.list_accessible_documents(
+) -> list[DrawingAssetResponse]:
+    """List RLS-authorized image and PDF blueprint assets with dimensions and annotation counts."""
+    return await drawing_service.list_visual_assets(
         db,
         session,
         department_id=department_id,
         doc_type=doc_type,
-        status_filter=status_filter,
-        scope_key=scope_key,
+        only_images=only_images,
+        include_all_revisions=include_all_revisions,
         limit=limit,
         offset=offset,
     )
 
 
-@router.get("/{document_id}", response_model=DocumentDetailResponse)
-async def get_document_by_id(
-    document_id: uuid.UUID,
+@router.get(
+    "/versions/{version_id}/asset",
+    response_model=DrawingAssetResponse,
+)
+async def get_drawing_asset_by_version(
+    version_id: uuid.UUID,
     session: CurrentSession,
     db: ScopedDbSession,
-) -> DocumentDetailResponse:
-    """Return document metadata and visible revisions, or uniform 404 if missing/unauthorized."""
-    return await document_service.get_document_detail(db, session, document_id)
+) -> DrawingAssetResponse:
+    """Return metadata and dimensions for one authorized blueprint/image version."""
+    return await drawing_service.get_visual_asset_detail(
+        db,
+        session,
+        document_version_id=version_id,
+    )
+
+
+@router.get(
+    "/versions/{version_id}/annotations",
+    response_model=list[DrawingAnnotationResponse],
+)
+async def get_version_annotations(
+    version_id: uuid.UUID,
+    session: CurrentSession,
+    db: ScopedDbSession,
+    page_number: Annotated[int | None, Query(ge=1)] = None,
+    status_filter: Annotated[AnnotationStatus | None, Query(alias="status")] = None,
+) -> list[DrawingAnnotationResponse]:
+    """List annotations attached to an authorized document version ordered oldest-first."""
+    return await drawing_service.list_annotations(
+        db,
+        session,
+        document_version_id=version_id,
+        page_number=page_number,
+        status_filter=status_filter,
+    )
 
 
 @router.post(
-    "/{document_id}/revisions",
-    response_model=RevisionActionResponse,
+    "/versions/{version_id}/annotations",
+    response_model=DrawingAnnotationResponse,
     status_code=status.HTTP_201_CREATED,
 )
-async def post_upload_revision(
-    document_id: uuid.UUID,
-    session: UploadSession,
-    db: ScopedDbSession,
-    file: Annotated[UploadFile, File(...)],
-    change_notes: Annotated[str | None, Form()] = None,
-) -> RevisionActionResponse:
-    """Upload a new revision (pending for leads, auto-approved and indexed for Content Admin)."""
-    return await document_service.upload_revision(
-        db,
-        session,
-        document_id=document_id,
-        file=file,
-        change_notes=change_notes,
-    )
-
-
-@router.post(
-    "/{document_id}/versions/{version_id}/approve",
-    response_model=RevisionActionResponse,
-)
-async def post_approve_version(
-    document_id: uuid.UUID,
+async def post_create_annotation(
     version_id: uuid.UUID,
-    session: ManageDocsSession,
-    db: ScopedDbSession,
-    payload: RevisionDecisionRequest | None = None,
-) -> RevisionActionResponse:
-    """Approve a pending revision, supersede prior versions, and index into pgvector."""
-    reason = payload.reason if payload is not None else None
-    return await document_service.approve_document_version(
-        db,
-        session,
-        document_id=document_id,
-        version_id=version_id,
-        reason=reason,
-    )
-
-
-@router.post(
-    "/{document_id}/versions/{version_id}/reject",
-    response_model=RevisionActionResponse,
-)
-async def post_reject_version(
-    document_id: uuid.UUID,
-    version_id: uuid.UUID,
-    payload: RevisionRejectRequest,
-    session: ManageDocsSession,
-    db: ScopedDbSession,
-) -> RevisionActionResponse:
-    """Reject a pending revision with a required rationale (Content Admin)."""
-    return await document_service.reject_document_version(
-        db,
-        session,
-        document_id=document_id,
-        version_id=version_id,
-        reason=payload.reason,
-    )
-
-
-@router.post(
-    "/{document_id}/versions/{version_id}/restore",
-    response_model=RevisionActionResponse,
-)
-async def post_restore_version(
-    document_id: uuid.UUID,
-    version_id: uuid.UUID,
-    session: ManageDocsSession,
-    db: ScopedDbSession,
-    payload: RevisionDecisionRequest | None = None,
-) -> RevisionActionResponse:
-    """Restore a superseded revision back to active approved status and re-index it."""
-    reason = payload.reason if payload is not None else None
-    return await document_service.restore_document_version(
-        db,
-        session,
-        document_id=document_id,
-        version_id=version_id,
-        reason=reason,
-    )
-
-
-@router.get("/{document_id}/chunks/preview", response_model=DocumentChunkPreviewResponse)
-async def get_document_chunks_preview(
-    document_id: uuid.UUID,
+    payload: DrawingAnnotationCreateRequest,
     session: CurrentSession,
     db: ScopedDbSession,
-    version_id: uuid.UUID | None = None,
-) -> DocumentChunkPreviewResponse:
-    """Extract and chunk an accessible document revision for view-only or download roles."""
-    return await document_service.preview_document_chunks(
+) -> DrawingAnnotationResponse:
+    """Attach a non-destructive JSONB annotation overlay to an authorized document version."""
+    return await drawing_service.create_annotation(
         db,
         session,
-        document_id=document_id,
-        version_id=version_id,
+        document_version_id=version_id,
+        payload=payload,
     )
 
 
-@router.post("/{document_id}/index", response_model=DocumentIndexResponse)
-async def post_index_document(
-    document_id: uuid.UUID,
-    session: ManageDocsSession,
-    db: ScopedDbSession,
-    version_id: uuid.UUID | None = None,
-) -> DocumentIndexResponse:
-    """Extract, embed, and index an approved document revision into pgvector (Content Admin)."""
-    return await document_service.index_document_version(
-        db,
-        session,
-        document_id=document_id,
-        version_id=version_id,
-    )
-
-
-@router.get("/{document_id}/download")
-async def download_document(
-    document_id: uuid.UUID,
-    session: DownloadSession,
-    db: ScopedDbSession,
-    version_id: uuid.UUID | None = None,
-) -> FileResponse:
-    """Stream an authorized document revision as a file attachment."""
-    file_path, version = await document_service.resolve_document_file_for_delivery(
-        db,
-        session,
-        document_id=document_id,
-        version_id=version_id,
-        inline_preview=False,
-    )
-    return FileResponse(
-        path=file_path,
-        media_type=version.mime_type,
-        filename=version.original_filename,
-        content_disposition_type="attachment",
-    )
-
-
-@router.get("/{document_id}/preview")
-async def preview_document(
-    document_id: uuid.UUID,
+@router.get(
+    "/annotations/{annotation_id}",
+    response_model=DrawingAnnotationResponse,
+)
+async def get_annotation_by_id(
+    annotation_id: uuid.UUID,
     session: CurrentSession,
     db: ScopedDbSession,
-    version_id: uuid.UUID | None = None,
-) -> FileResponse:
-    """Stream a browser-previewable PDF, image, or text file inline for authorized users."""
-    file_path, version = await document_service.resolve_document_file_for_delivery(
+) -> DrawingAnnotationResponse:
+    """Return one RLS-visible annotation or uniform 404."""
+    return await drawing_service.get_annotation_by_id(
         db,
         session,
-        document_id=document_id,
-        version_id=version_id,
-        inline_preview=True,
+        annotation_id=annotation_id,
     )
-    return FileResponse(
-        path=file_path,
-        media_type=version.mime_type,
-        filename=version.original_filename,
-        content_disposition_type="inline",
+
+
+@router.patch(
+    "/annotations/{annotation_id}",
+    response_model=DrawingAnnotationResponse,
+)
+async def patch_update_annotation(
+    annotation_id: uuid.UUID,
+    payload: DrawingAnnotationUpdateRequest,
+    session: CurrentSession,
+    db: ScopedDbSession,
+) -> DrawingAnnotationResponse:
+    """Update an annotation (allowed strictly for the creator or a Content Admin)."""
+    return await drawing_service.update_annotation(
+        db,
+        session,
+        annotation_id=annotation_id,
+        payload=payload,
+    )
+
+
+@router.delete(
+    "/annotations/{annotation_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_annotation(
+    annotation_id: uuid.UUID,
+    session: CurrentSession,
+    db: ScopedDbSession,
+) -> None:
+    """Delete an annotation (allowed strictly for the creator or a Content Admin)."""
+    await drawing_service.delete_annotation(
+        db,
+        session,
+        annotation_id=annotation_id,
+    )
+
+
+@router.post(
+    "/versions/{version_id}/suggest-notes",
+    response_model=DrawingSuggestNotesResponse,
+)
+async def post_suggest_drawing_notes(
+    version_id: uuid.UUID,
+    payload: DrawingSuggestNotesRequest,
+    session: CurrentSession,
+    db: ScopedDbSession,
+) -> DrawingSuggestNotesResponse:
+    """Use the tenant's BYOK Claude key to suggest preview-only callout notes for a drawing."""
+    return await drawing_service.suggest_drawing_notes(
+        db,
+        session,
+        document_version_id=version_id,
+        payload=payload,
+    )
+
+
+@router.get("/versions/{version_id}/overlay.svg")
+async def get_version_overlay_svg(
+    version_id: uuid.UUID,
+    session: CurrentSession,
+    db: ScopedDbSession,
+    page_number: Annotated[int, Query(ge=1)] = 1,
+) -> Response:
+    """Render and download an XSS-escaped non-destructive SVG overlay for one drawing page."""
+    svg_bytes, filename = await drawing_service.build_svg_overlay(
+        db,
+        session,
+        document_version_id=version_id,
+        page_number=page_number,
+    )
+    return Response(
+        content=svg_bytes,
+        media_type="image/svg+xml",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+        },
     )

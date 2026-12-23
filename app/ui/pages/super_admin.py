@@ -144,7 +144,7 @@ def register_super_admin_page() -> None:
 
         with (
             ui.dialog().props("persistent") as code_dialog,
-            ui.card().classes("w-full max-w-lg p-6 gap-3 rag-card"),
+            ui.card().classes("w-full max-w-lg p-6 gap-3 glass-warm rounded-[16px]"),
         ):
 
             @ui.refreshable
@@ -153,34 +153,42 @@ def register_super_admin_page() -> None:
                     return
 
                 ui.label(code_ctx["heading"] or "One-Time Activation Code").classes(
-                    "text-lg font-bold text-slate-900"
-                )
+                    "text-lg font-bold"
+                ).style("color: var(--espresso);")
                 with ui.row().classes(
-                    "w-full p-3 rounded-lg bg-amber-50 border border-amber-200 "
-                    "items-start gap-2 no-wrap"
+                    "w-full p-3 rounded-lg items-start gap-2 no-wrap"
+                ).style(
+                    "background-color: #FBF2E6; border: 1px solid rgba(140, 90, 43, 0.28); "
+                    "color: #8C5A2B;"
                 ):
-                    ui.icon("warning_amber", size="xs").classes("text-amber-700 mt-0.5 shrink-0")
+                    ui.icon("warning_amber", size="xs").classes("mt-0.5 shrink-0").style(
+                        "color: #8C5A2B;"
+                    )
                     ui.label(
                         "Copy this one-time code now. It is stored hashed on the server "
                         "and cannot be viewed again after you close this dialog."
-                    ).classes("text-xs text-amber-900")
+                    ).classes("text-xs leading-snug")
 
-                with ui.column().classes("w-full gap-1 text-xs text-slate-700"):
+                with ui.column().classes("w-full gap-1 text-xs").style("color: var(--walnut);"):
                     org_text = f"{code_ctx['tenant_name']} ({code_ctx['tenant_code']})"
                     admin_text = code_ctx["employee_code"]
                     if code_ctx["full_name"]:
                         admin_text = f"{code_ctx['full_name']} ({code_ctx['employee_code']})"
                     ui.label(f"Organization: {org_text}").classes("font-medium")
                     ui.label(f"Content Admin: {admin_text}").classes("font-medium")
-                    ui.label(f"Expires: {code_ctx['expires_label']}").classes("text-slate-500")
+                    ui.label(f"Expires: {code_ctx['expires_label']}").classes("rag-tabular").style(
+                        "color: var(--sand);"
+                    )
 
                 with ui.row().classes(
-                    "w-full p-4 rounded-xl bg-slate-50 border border-slate-300 "
-                    "items-center justify-between gap-3 no-wrap"
+                    "w-full p-4 rounded-xl items-center justify-between gap-3 no-wrap"
+                ).style(
+                    "background-color: var(--espresso); "
+                    "border: 1px solid rgba(154, 107, 67, 0.4);"
                 ):
                     ui.label(code_ctx["activation_code"]).classes(
-                        "text-xl font-mono font-bold tracking-widest text-slate-900 select-all"
-                    )
+                        "text-xl rag-mono font-bold tracking-widest select-all"
+                    ).style("color: #F5ECE3;")
 
                     async def copy_code_only() -> None:
                         copied = await ui.run_javascript(
@@ -196,7 +204,9 @@ def register_super_admin_page() -> None:
                             )
 
                     ui.button("Copy Code", icon="content_copy", on_click=copy_code_only).props(
-                        "outline dense no-caps color=primary"
+                        "outline dense no-caps"
+                    ).classes("rounded-lg px-2.5 text-xs").style(
+                        "color: #FAF7F2; border-color: rgba(245, 236, 227, 0.35);"
                     )
 
                 async def copy_handoff_message() -> None:
@@ -220,11 +230,13 @@ def register_super_admin_page() -> None:
                         "Copy Handoff Message",
                         icon="mark_email_read",
                         on_click=copy_handoff_message,
-                    ).props("outline dense no-caps color=primary")
+                    ).props("outline dense no-caps").classes("rounded-lg px-3").style(
+                        "color: var(--bronze); border-color: rgba(154, 107, 67, 0.45);"
+                    )
                     ui.button("Done", icon="check", on_click=code_dialog.close).props(
                         "unelevated no-caps"
                     ).classes("px-4 rounded-lg text-white font-semibold").style(
-                        "background-color: var(--color-purple);"
+                        "background-color: var(--espresso);"
                     )
 
             render_code_body()
@@ -233,52 +245,57 @@ def register_super_admin_page() -> None:
 
         # --- Dialog 1: Create Tenant + Initial Content Admin ---
         create_error: dict[str, str] = {"text": ""}
-        with ui.dialog() as create_dialog, ui.card().classes("w-full max-w-lg p-6 gap-2 rag-card"):
-            ui.label("Add New Tenant Company").classes("text-lg font-bold text-slate-900")
+        with (
+            ui.dialog() as create_dialog,
+            ui.card().classes("w-full max-w-lg p-6 gap-2 glass-warm rounded-[16px]"),
+        ):
+            ui.label("Add New Tenant Company").classes("text-lg font-bold").style(
+                "color: var(--espresso);"
+            )
             ui.label(
                 "Create an isolated company along with its first Content Admin account. "
                 "A one-time activation code will be generated so the admin sets their own "
                 "private password."
-            ).classes("text-xs text-slate-500 mb-1")
+            ).classes("text-xs mb-1 leading-relaxed").style("color: var(--sand);")
 
             ui.label("Company Details").classes(
-                "text-[11px] font-bold uppercase tracking-wide text-slate-500 mt-1"
-            )
+                "text-[11px] font-bold uppercase tracking-wider mt-1"
+            ).style("color: var(--sand);")
             new_code_input = (
                 ui.input(
                     label="Tenant Code (uppercase letters, digits, _ or -)",
                     placeholder="e.g. COMP004",
                 )
-                .props("outlined dense")
-                .classes("w-full")
+                .props("outlined dense bg-color=white")
+                .classes("w-full rag-mono")
             )
             new_name_input = (
                 ui.input(
                     label="Company Name",
                     placeholder="e.g. Helios Precision Pvt. Ltd.",
                 )
-                .props("outlined dense")
+                .props("outlined dense bg-color=white")
                 .classes("w-full")
             )
 
-            ui.separator().classes("my-2")
+            ui.separator().classes("my-2").style("background-color: var(--border-hairline);")
             ui.label("First Content Admin").classes(
-                "text-[11px] font-bold uppercase tracking-wide text-slate-500"
-            )
+                "text-[11px] font-bold uppercase tracking-wider"
+            ).style("color: var(--sand);")
             admin_code_input = (
                 ui.input(
                     label="Content Admin Employee ID",
                     placeholder="e.g. HEL_CADMIN",
                 )
-                .props("outlined dense")
-                .classes("w-full")
+                .props("outlined dense bg-color=white")
+                .classes("w-full rag-mono")
             )
             admin_name_input = (
                 ui.input(
                     label="Content Admin Full Name",
                     placeholder="e.g. Aarav Shah",
                 )
-                .props("outlined dense")
+                .props("outlined dense bg-color=white")
                 .classes("w-full")
             )
             admin_email_input = (
@@ -286,7 +303,7 @@ def register_super_admin_page() -> None:
                     label="Content Admin Email",
                     placeholder="e.g. aarav@helios.example",
                 )
-                .props("outlined dense")
+                .props("outlined dense bg-color=white")
                 .classes("w-full")
             )
 
@@ -294,7 +311,10 @@ def register_super_admin_page() -> None:
             def render_create_error() -> None:
                 if create_error["text"]:
                     ui.label(create_error["text"]).classes(
-                        "text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded p-2 w-full"
+                        "text-xs rounded-lg p-2.5 w-full"
+                    ).style(
+                        "color: #8A3A32; background-color: #F9ECEA; "
+                        "border: 1px solid rgba(138, 58, 50, 0.28);"
                     )
 
             render_create_error()
@@ -398,18 +418,25 @@ def register_super_admin_page() -> None:
                     )
 
             with ui.row().classes("w-full justify-end gap-2 mt-4"):
-                ui.button("Cancel", on_click=create_dialog.close).props("flat no-caps color=grey-7")
+                ui.button("Cancel", on_click=create_dialog.close).props("flat no-caps").style(
+                    "color: var(--sand);"
+                )
                 create_btn = (
                     ui.button("Create Tenant", icon="add_business", on_click=handle_create_tenant)
                     .props("unelevated no-caps")
                     .classes("px-4 rounded-lg text-white font-semibold")
-                    .style("background-color: var(--color-purple);")
+                    .style("background-color: var(--espresso);")
                 )
 
         # --- Dialog 2: Lockout Recovery (Reset Content Admin Code) ---
         pending_reset: dict[str, Any] = {"tenant": None, "error": ""}
-        with ui.dialog() as reset_dialog, ui.card().classes("w-full max-w-md p-6 gap-3 rag-card"):
-            ui.label("Issue Content Admin Reset Code").classes("text-lg font-bold text-slate-900")
+        with (
+            ui.dialog() as reset_dialog,
+            ui.card().classes("w-full max-w-md p-6 gap-3 glass-warm rounded-[16px]"),
+        ):
+            ui.label("Issue Content Admin Reset Code").classes("text-lg font-bold").style(
+                "color: var(--espresso);"
+            )
 
             @ui.refreshable
             def render_reset_header() -> None:
@@ -419,11 +446,11 @@ def register_super_admin_page() -> None:
                 ui.label(
                     f"Generate a new one-time password reset code for a Content Admin of "
                     f"{tenant['name']} ({tenant['code']})."
-                ).classes("text-xs text-slate-600")
+                ).classes("text-xs").style("color: var(--walnut);")
                 ui.label(
                     "Use this for lockout recovery only. You never see the admin's password "
                     "or any company files, chats, or feedback."
-                ).classes("text-[11px] text-slate-500")
+                ).classes("text-[11px]").style("color: var(--sand);")
 
             render_reset_header()
 
@@ -432,15 +459,18 @@ def register_super_admin_page() -> None:
                     label="Content Admin Employee ID (optional if only one exists)",
                     placeholder="e.g. AST_CADMIN",
                 )
-                .props("outlined dense")
-                .classes("w-full")
+                .props("outlined dense bg-color=white")
+                .classes("w-full rag-mono")
             )
 
             @ui.refreshable
             def render_reset_error() -> None:
                 if pending_reset["error"]:
                     ui.label(pending_reset["error"]).classes(
-                        "text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded p-2 w-full"
+                        "text-xs rounded-lg p-2.5 w-full"
+                    ).style(
+                        "color: #8A3A32; background-color: #F9ECEA; "
+                        "border: 1px solid rgba(138, 58, 50, 0.28);"
                     )
 
             render_reset_error()
@@ -517,18 +547,25 @@ def register_super_admin_page() -> None:
                 render_table.refresh()
 
             with ui.row().classes("w-full justify-end gap-2 mt-2"):
-                ui.button("Cancel", on_click=reset_dialog.close).props("flat no-caps color=grey-7")
+                ui.button("Cancel", on_click=reset_dialog.close).props("flat no-caps").style(
+                    "color: var(--sand);"
+                )
                 reset_submit_btn = (
                     ui.button("Issue Reset Code", icon="vpn_key", on_click=confirm_reset_code)
                     .props("unelevated no-caps")
                     .classes("px-4 rounded-lg text-white font-semibold")
-                    .style("background-color: var(--color-purple);")
+                    .style("background-color: var(--espresso);")
                 )
 
         # --- Dialog 3: Confirm Deactivation ---
         pending_deactivate: dict[str, Any] = {"tenant": None}
-        with ui.dialog() as deactivate_dialog, ui.card().classes("w-full max-w-md p-6 rag-card"):
-            ui.label("Deactivate Tenant?").classes("text-lg font-bold text-slate-900")
+        with (
+            ui.dialog() as deactivate_dialog,
+            ui.card().classes("w-full max-w-md p-6 glass-warm rounded-[16px]"),
+        ):
+            ui.label("Deactivate Tenant?").classes("text-lg font-bold").style(
+                "color: var(--espresso);"
+            )
 
             @ui.refreshable
             def render_deactivate_text() -> None:
@@ -538,7 +575,7 @@ def register_super_admin_page() -> None:
                 ui.label(
                     f"Deactivating {tenant['name']} ({tenant['code']}) will block new logins "
                     "for this company immediately."
-                ).classes("text-sm text-slate-700")
+                ).classes("text-sm leading-relaxed").style("color: var(--walnut);")
 
             render_deactivate_text()
 
@@ -557,12 +594,15 @@ def register_super_admin_page() -> None:
                     deactivate_confirm_btn.enable()
 
             with ui.row().classes("w-full justify-end gap-2 mt-4"):
-                ui.button("Cancel", on_click=deactivate_dialog.close).props(
-                    "flat no-caps color=grey-7"
+                ui.button("Cancel", on_click=deactivate_dialog.close).props("flat no-caps").style(
+                    "color: var(--sand);"
                 )
-                deactivate_confirm_btn = ui.button(
-                    "Deactivate", icon="block", on_click=confirm_deactivate
-                ).props("color=negative unelevated no-caps")
+                deactivate_confirm_btn = (
+                    ui.button("Deactivate", icon="block", on_click=confirm_deactivate)
+                    .props("unelevated no-caps")
+                    .classes("px-4 rounded-lg text-white font-semibold")
+                    .style("background-color: #8A3A32;")
+                )
 
         async def toggle_tenant_status(tenant: dict[str, Any], *, target_active: bool) -> None:
             res = await api_request(
@@ -612,6 +652,10 @@ def register_super_admin_page() -> None:
             refresh_btn.disable()
             refresh_btn.props(add="loading")
             try:
+                state["search"] = ""
+                state["status_filter"] = "all"
+                search_input.value = ""
+                status_select.value = "all"
                 ok = await load_tenants()
                 render_kpis.refresh()
                 render_table.refresh()
@@ -637,24 +681,24 @@ def register_super_admin_page() -> None:
                 inactive = total - active
                 active_emps = sum(int(t.get("active_employee_count", 0)) for t in tenants)
                 with ui.row().classes("w-full gap-4 wrap"):
-                    render_kpi_card("Total Tenants", total, "domain", "text-indigo-900")
-                    render_kpi_card("Active Tenants", active, "check_circle", "text-emerald-700")
-                    render_kpi_card("Inactive Tenants", inactive, "pause_circle", "text-slate-500")
-                    render_kpi_card("Active Employees", active_emps, "groups", "text-teal-700")
+                    render_kpi_card("Total Tenants", total, "domain")
+                    render_kpi_card("Active Tenants", active, "check_circle")
+                    render_kpi_card("Inactive Tenants", inactive, "pause_circle")
+                    render_kpi_card("Active Employees", active_emps, "groups")
 
             render_kpis()
 
             with ui.card().classes("w-full p-5 rag-card"):
                 with ui.row().classes("w-full items-center justify-between gap-3 mb-4 wrap"):
                     with ui.column().classes("gap-0"):
-                        ui.label("Registered Organizations").classes(
-                            "text-lg font-bold text-slate-900"
+                        ui.label("Registered Organizations").classes("text-lg font-bold").style(
+                            "color: var(--espresso);"
                         )
                         ui.label(
                             "Scoped to tenant lifecycle, headcounts, and Content Admin "
                             "onboarding/recovery — zero access to company files, chats, "
                             "or feedback."
-                        ).classes("text-xs text-slate-500")
+                        ).classes("text-xs").style("color: var(--sand);")
 
                     with ui.row().classes("items-center gap-2 wrap"):
 
@@ -666,12 +710,12 @@ def register_super_admin_page() -> None:
                             state["status_filter"] = str(e.value or "all")
                             render_table.refresh()
 
-                        ui.input(
+                        search_input = ui.input(
                             placeholder="Search code or name...",
                             on_change=on_search,
-                        ).props("outlined dense clearable").classes("w-56")
+                        ).props("outlined dense clearable bg-color=white").classes("w-56")
 
-                        ui.select(
+                        status_select = ui.select(
                             options={
                                 "all": "All Statuses",
                                 "active": "Active",
@@ -679,25 +723,33 @@ def register_super_admin_page() -> None:
                             },
                             value="all",
                             on_change=on_status,
-                        ).props("outlined dense").classes("w-36")
+                        ).props("outlined dense bg-color=white").classes("w-36")
 
-                        refresh_btn = ui.button(
-                            "Refresh", icon="refresh", on_click=refresh_all
-                        ).props("outline color=primary dense no-caps")
+                        refresh_btn = (
+                            ui.button("Refresh", icon="refresh", on_click=refresh_all)
+                            .props("outline dense no-caps")
+                            .classes("px-3 rounded-lg")
+                            .style(
+                                "color: var(--espresso); "
+                                "border-color: rgba(44, 33, 25, 0.25);"
+                            )
+                        )
                         ui.button(
                             "Add Tenant",
                             icon="add_business",
                             on_click=open_create_dialog,
                         ).props("dense unelevated no-caps").classes(
-                            "px-3 rounded-lg text-white font-semibold"
-                        ).style("background-color: var(--color-purple);")
+                            "px-3.5 rounded-lg text-white font-semibold"
+                        ).style("background-color: var(--espresso);")
 
                 @ui.refreshable
                 def render_table() -> None:
                     if state["load_error"]:
                         ui.label(state["load_error"]).classes(
-                            "text-sm text-rose-700 bg-rose-50 border border-rose-200 "
-                            "rounded p-3 w-full"
+                            "text-sm rounded-lg p-3 w-full"
+                        ).style(
+                            "color: #8A3A32; background-color: #F9ECEA; "
+                            "border: 1px solid rgba(138, 58, 50, 0.28);"
                         )
                         return
 
@@ -720,10 +772,10 @@ def register_super_admin_page() -> None:
 
                     if not filtered:
                         with ui.column().classes("w-full items-center py-8 gap-1"):
-                            ui.icon("search_off", size="md").classes("text-slate-300")
+                            ui.icon("search_off", size="md").style("color: var(--sand);")
                             ui.label("No tenants match the current filter.").classes(
-                                "text-sm text-slate-500"
-                            )
+                                "text-sm"
+                            ).style("color: var(--sand);")
                         return
 
                     with (
@@ -731,8 +783,12 @@ def register_super_admin_page() -> None:
                         ui.column().classes("w-full min-w-[820px] gap-0"),
                     ):
                         with ui.row().classes(
-                            "w-full px-3 py-2 bg-slate-100 rounded-t-lg text-[11px] font-bold "
-                            "uppercase tracking-wide text-slate-600 items-center no-wrap"
+                            "w-full px-3 py-2.5 rounded-t-lg text-[11px] font-bold "
+                            "uppercase tracking-wider items-center no-wrap"
+                        ).style(
+                            "background-color: var(--surface-subtle); "
+                            "color: var(--sand); "
+                            "border-bottom: 1px solid var(--border-hairline);"
                         ):
                             ui.label("Code").classes("w-28")
                             ui.label("Company Name").classes("flex-1 min-w-[200px]")
@@ -743,33 +799,53 @@ def register_super_admin_page() -> None:
 
                         for row in filtered:
                             is_active = bool(row.get("is_active"))
+                            pill_style = (
+                                "background-color: #EDF3EE; color: #3F5E45; "
+                                "border: 1px solid rgba(63, 94, 69, 0.22);"
+                                if is_active
+                                else "background-color: #F3ECE1; color: #857567; "
+                                "border: 1px solid rgba(133, 117, 103, 0.22);"
+                            )
+                            toggle_style = (
+                                "color: #8A3A32; border-color: rgba(138, 58, 50, 0.35);"
+                                if is_active
+                                else "color: #3F5E45; border-color: rgba(63, 94, 69, 0.35);"
+                            )
                             with ui.row().classes(
-                                "w-full px-3 py-3 border-b border-slate-100 items-center "
-                                "no-wrap hover:bg-slate-50"
+                                "w-full px-3 py-3 items-center no-wrap transition-colors"
+                            ).style(
+                                "border-bottom: 1px solid var(--border-hairline);"
                             ):
                                 ui.label(str(row.get("code", ""))).classes(
-                                    "w-28 text-sm font-mono font-semibold text-slate-800"
-                                )
+                                    "w-28 text-sm rag-mono font-semibold"
+                                ).style("color: var(--espresso);")
                                 ui.label(str(row.get("name", ""))).classes(
-                                    "flex-1 min-w-[200px] text-sm text-slate-800 truncate"
-                                )
+                                    "flex-1 min-w-[200px] text-sm truncate"
+                                ).style("color: var(--walnut);")
                                 with ui.row().classes("w-24 justify-center"):
-                                    ui.badge(
-                                        "Active" if is_active else "Inactive",
-                                        color="positive" if is_active else "grey-6",
-                                    ).classes("text-xs")
+                                    ui.label("Active" if is_active else "Inactive").classes(
+                                        "rag-status-pill"
+                                    ).style(pill_style)
                                 ui.label(str(row.get("employee_count", 0))).classes(
-                                    "w-24 text-right text-sm text-slate-700"
-                                )
+                                    "w-24 text-right text-sm rag-tabular"
+                                ).style("color: var(--walnut);")
                                 ui.label(str(row.get("active_employee_count", 0))).classes(
-                                    "w-24 text-right text-sm font-semibold text-slate-900"
-                                )
+                                    "w-24 text-right text-sm font-semibold rag-tabular"
+                                ).style("color: var(--espresso);")
                                 with ui.row().classes("w-64 justify-end gap-1.5 no-wrap"):
-                                    reset_btn = ui.button(
-                                        "Reset Admin",
-                                        icon="vpn_key",
-                                        on_click=make_reset_handler(row),
-                                    ).props("dense outline no-caps size=sm color=primary")
+                                    reset_btn = (
+                                        ui.button(
+                                            "Reset Admin",
+                                            icon="vpn_key",
+                                            on_click=make_reset_handler(row),
+                                        )
+                                        .props("dense outline no-caps size=sm")
+                                        .classes("rounded-lg px-2")
+                                        .style(
+                                            "color: var(--bronze); "
+                                            "border-color: rgba(154, 107, 67, 0.42);"
+                                        )
+                                    )
                                     if not is_active:
                                         reset_btn.disable()
                                         with reset_btn:
@@ -780,10 +856,9 @@ def register_super_admin_page() -> None:
                                         "Deactivate" if is_active else "Activate",
                                         icon="block" if is_active else "check_circle",
                                         on_click=make_toggle_handler(row),
-                                    ).props(
-                                        "dense outline no-caps size=sm "
-                                        f"color={'negative' if is_active else 'positive'}"
-                                    )
+                                    ).props("dense outline no-caps size=sm").classes(
+                                        "rounded-lg px-2"
+                                    ).style(toggle_style)
 
                 render_table()
         return None

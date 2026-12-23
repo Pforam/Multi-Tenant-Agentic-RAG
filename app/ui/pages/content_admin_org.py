@@ -30,16 +30,19 @@ def build_departments_quota_tab(
     """Render Departments CRUD, Tenant AI Token Quota editor, and recent audit logs."""
     dept_err: dict[str, str] = {"text": ""}
 
-    with ui.dialog() as add_dept_dialog, ui.card().classes("w-full max-w-md p-6"):
-        ui.label("Add Department").classes("text-lg font-bold text-slate-900")
+    with (
+        ui.dialog() as add_dept_dialog,
+        ui.card().classes("w-full max-w-md p-6 gap-3 glass-warm rounded-[16px]"),
+    ):
+        ui.label("Add Department").classes("text-lg font-bold").style("color: var(--espresso);")
         dept_code_in = (
             ui.input(label="Department Code", placeholder="e.g. ROBOTICS_OPS")
-            .props("outlined dense")
-            .classes("w-full")
+            .props("outlined dense bg-color=white")
+            .classes("w-full rag-mono")
         )
         dept_name_in = (
             ui.input(label="Department Name", placeholder="e.g. Robotics Operations")
-            .props("outlined dense")
+            .props("outlined dense bg-color=white")
             .classes("w-full")
         )
 
@@ -47,7 +50,10 @@ def build_departments_quota_tab(
         def render_dept_err() -> None:
             if dept_err["text"]:
                 ui.label(dept_err["text"]).classes(
-                    "text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded p-2 w-full"
+                    "text-xs rounded-lg p-2.5 w-full"
+                ).style(
+                    "color: #8A3A32; background-color: #F9ECEA; "
+                    "border: 1px solid rgba(138, 58, 50, 0.28);"
                 )
 
         render_dept_err()
@@ -91,9 +97,14 @@ def build_departments_quota_tab(
             render_dept_list.refresh()
 
         with ui.row().classes("w-full justify-end gap-2 mt-4"):
-            ui.button("Cancel", on_click=add_dept_dialog.close).props("flat color=grey-7")
-            add_dept_btn = ui.button("Create", icon="add", on_click=submit_dept).classes(
-                "bg-blue-900 text-white"
+            ui.button("Cancel", on_click=add_dept_dialog.close).props("flat no-caps").style(
+                "color: var(--sand);"
+            )
+            add_dept_btn = (
+                ui.button("Create", icon="add", on_click=submit_dept)
+                .props("unelevated no-caps")
+                .classes("px-4 rounded-lg text-white font-semibold")
+                .style("background-color: var(--espresso);")
             )
 
     def open_add_dept() -> None:
@@ -126,11 +137,13 @@ def build_departments_quota_tab(
         return _handler
 
     # --- Token Quota Card ---
-    with ui.card().classes("w-full p-5 bg-white border border-slate-200 shadow-none rounded-xl"):
-        ui.label("Organization AI Token Limits").classes("text-base font-bold text-slate-900")
+    with ui.card().classes("w-full p-5 rag-card"):
+        ui.label("Organization AI Token Limits").classes("text-base font-bold").style(
+            "color: var(--espresso);"
+        )
         ui.label(
             "Daily and monthly limits apply across this company's RAG agent and chat usage."
-        ).classes("text-xs text-slate-500 mb-3")
+        ).classes("text-xs mb-3").style("color: var(--sand);")
 
         @ui.refreshable
         def render_quota_form() -> None:
@@ -142,8 +155,8 @@ def build_departments_quota_tab(
             with ui.row().classes("w-full items-end gap-4 wrap"):
                 daily_in = (
                     ui.number(label="Daily Token Limit", value=daily_val, min=1000, max=500_000_000)
-                    .props("outlined dense")
-                    .classes("w-56")
+                    .props("outlined dense bg-color=white")
+                    .classes("w-56 rag-tabular")
                 )
                 monthly_in = (
                     ui.number(
@@ -152,8 +165,8 @@ def build_departments_quota_tab(
                         min=10000,
                         max=10_000_000_000,
                     )
-                    .props("outlined dense")
-                    .classes("w-56")
+                    .props("outlined dense bg-color=white")
+                    .classes("w-56 rag-tabular")
                 )
 
                 async def save_quota() -> None:
@@ -178,34 +191,46 @@ def build_departments_quota_tab(
                     render_quota_form.refresh()
                     await load_audit_logs()
 
-                ui.button("Save Limits", icon="save", on_click=save_quota).classes(
-                    "bg-blue-900 text-white"
-                ).props("dense unelevated")
-                ui.label(f"Last updated: {updated}").classes("text-xs text-slate-500 ml-auto")
+                ui.button("Save Limits", icon="save", on_click=save_quota).props(
+                    "dense unelevated no-caps"
+                ).classes("px-3.5 rounded-lg text-white font-semibold").style(
+                    "background-color: var(--espresso);"
+                )
+                ui.label(f"Last updated: {updated}").classes("text-xs rag-tabular ml-auto").style(
+                    "color: var(--sand);"
+                )
 
         render_quota_form()
 
     # --- Departments Card ---
-    with ui.card().classes("w-full p-5 bg-white border border-slate-200 shadow-none rounded-xl"):
+    with ui.card().classes("w-full p-5 rag-card"):
         with ui.row().classes("w-full items-center justify-between mb-3 wrap"):
             with ui.column().classes("gap-0"):
-                ui.label("Departments").classes("text-base font-bold text-slate-900")
-                ui.label("Create or toggle operational departments in your organization.").classes(
-                    "text-xs text-slate-500"
+                ui.label("Departments").classes("text-base font-bold").style(
+                    "color: var(--espresso);"
                 )
-            ui.button("Add Department", icon="add", on_click=open_add_dept).classes(
-                "bg-blue-900 text-white"
-            ).props("dense unelevated")
+                ui.label("Create or toggle operational departments in your organization.").classes(
+                    "text-xs"
+                ).style("color: var(--sand);")
+            ui.button("Add Department", icon="add", on_click=open_add_dept).props(
+                "dense unelevated no-caps"
+            ).classes("px-3.5 rounded-lg text-white font-semibold").style(
+                "background-color: var(--espresso);"
+            )
 
         @ui.refreshable
         def render_dept_list() -> None:
             depts: list[dict[str, Any]] = state["departments"]
             if not depts:
-                ui.label("No departments found.").classes("text-sm text-slate-500")
+                ui.label("No departments found.").classes("text-sm").style("color: var(--sand);")
                 return
             with ui.row().classes(
-                "w-full px-3 py-2 bg-slate-100 rounded-t-lg text-[11px] font-bold uppercase "
-                "text-slate-600 no-wrap"
+                "w-full px-3 py-2.5 rounded-t-lg text-[11px] font-bold uppercase "
+                "tracking-wider no-wrap"
+            ).style(
+                "background-color: var(--surface-subtle); "
+                "color: var(--sand); "
+                "border-bottom: 1px solid var(--border-hairline);"
             ):
                 ui.label("Code").classes("w-64")
                 ui.label("Department Name").classes("flex-1")
@@ -213,61 +238,87 @@ def build_departments_quota_tab(
                 ui.label("Action").classes("w-28 text-right")
             for dept in depts:
                 is_active = bool(dept.get("is_active"))
+                pill_style = (
+                    "background-color: #EDF3EE; color: #3F5E45; "
+                    "border: 1px solid rgba(63, 94, 69, 0.22);"
+                    if is_active
+                    else "background-color: #F3ECE1; color: #857567; "
+                    "border: 1px solid rgba(133, 117, 103, 0.22);"
+                )
+                btn_style = (
+                    "color: #8A3A32; border-color: rgba(138, 58, 50, 0.35);"
+                    if is_active
+                    else "color: #3F5E45; border-color: rgba(63, 94, 69, 0.35);"
+                )
                 with ui.row().classes(
-                    "w-full px-3 py-2 border-b border-slate-100 items-center no-wrap hover:bg-slate-50"
-                ):
-                    ui.label(str(dept.get("code", ""))).classes("w-64 text-xs font-mono text-slate-700")
-                    ui.label(str(dept.get("name", ""))).classes("flex-1 text-sm text-slate-800")
+                    "w-full px-3 py-2.5 items-center no-wrap"
+                ).style("border-bottom: 1px solid var(--border-hairline);"):
+                    ui.label(str(dept.get("code", ""))).classes(
+                        "w-64 text-xs rag-mono font-semibold"
+                    ).style("color: var(--espresso);")
+                    ui.label(str(dept.get("name", ""))).classes("flex-1 text-sm").style(
+                        "color: var(--walnut);"
+                    )
                     with ui.row().classes("w-24 justify-center"):
-                        ui.badge(
-                            "Active" if is_active else "Inactive",
-                            color="positive" if is_active else "grey-6",
-                        ).classes("text-[11px]")
+                        ui.label("Active" if is_active else "Inactive").classes(
+                            "rag-status-pill"
+                        ).style(pill_style)
                     with ui.row().classes("w-28 justify-end"):
                         ui.button(
                             "Deactivate" if is_active else "Activate",
                             on_click=make_toggle_dept(dept),
-                        ).props(
-                            f"dense outline size=sm color={'negative' if is_active else 'positive'}"
-                        )
+                        ).props("dense outline no-caps size=sm").classes(
+                            "rounded-lg px-2"
+                        ).style(btn_style)
 
         render_dept_list()
 
     # --- Collapsible Audit Logs ---
     async def load_audit_logs() -> None:
-        res = await api_request("GET", "/api/org/audit-logs", token=get_ui_token(), params={"limit": 25})
+        res = await api_request(
+            "GET", "/api/org/audit-logs", token=get_ui_token(), params={"limit": 25}
+        )
         if bounce_if_unauthorized(res):
             return
         if res.ok and isinstance(res.data, list):
             state["audit_logs"] = res.data
             render_audit_logs.refresh()
 
-    with ui.expansion("Recent Governance & Security Audit Logs (Latest 25)", icon="history").classes(
-        "w-full bg-white border border-slate-200 rounded-xl shadow-none"
-    ):
+    with ui.expansion(
+        "Recent Governance & Security Audit Logs (Latest 25)", icon="history"
+    ).classes("w-full rag-card"):
         ui.button("Refresh Logs", icon="refresh", on_click=load_audit_logs).props(
-            "outline dense size=sm color=primary"
-        ).classes("mb-3")
+            "outline dense no-caps size=sm"
+        ).classes("mb-3 rounded-lg px-2.5").style(
+            "color: var(--espresso); border-color: rgba(44, 33, 25, 0.25);"
+        )
 
         @ui.refreshable
         def render_audit_logs() -> None:
             logs: list[dict[str, Any]] = state.get("audit_logs") or []
             if not logs:
-                ui.label("No audit logs loaded yet.").classes("text-xs text-slate-500")
+                ui.label("No audit logs loaded yet.").classes("text-xs").style(
+                    "color: var(--sand);"
+                )
                 return
             for entry in logs:
                 with ui.row().classes(
-                    "w-full px-2 py-1.5 border-b border-slate-100 items-center gap-3 text-xs wrap"
-                ):
+                    "w-full px-2 py-2 items-center gap-3 text-xs wrap"
+                ).style("border-bottom: 1px solid var(--border-hairline);"):
                     ui.label(format_timestamp(entry.get("created_at"))).classes(
-                        "w-32 text-slate-500 font-mono"
+                        "w-32 rag-mono"
+                    ).style("color: var(--sand);")
+                    ui.label(str(entry.get("action", ""))).classes(
+                        "text-[11px] font-semibold px-2 py-0.5 rounded-full rag-mono"
+                    ).style(
+                        "background-color: #F5ECE3; color: #9A6B43; "
+                        "border: 1px solid rgba(154, 107, 67, 0.25);"
                     )
-                    ui.badge(str(entry.get("action", "")), color="blue-8").classes("text-[11px]")
-                    ui.label(str(entry.get("resource_type", ""))).classes("text-slate-700")
-                    ui.label(str(entry.get("actor_role", ""))).classes("text-slate-500")
+                    ui.label(str(entry.get("resource_type", ""))).style("color: var(--walnut);")
+                    ui.label(str(entry.get("actor_role", ""))).style("color: var(--sand);")
                     ui.label(f"hash:{str(entry.get('entry_hash', ''))[:10]}").classes(
-                        "ml-auto text-slate-400 font-mono"
-                    )
+                        "ml-auto rag-mono"
+                    ).style("color: var(--sand);")
 
         render_audit_logs()
 
@@ -281,31 +332,36 @@ def build_roles_grants_tab(
     role_err: dict[str, str] = {"text": ""}
 
     # --- Add Custom Role Dialog ---
-    with ui.dialog() as add_role_dialog, ui.card().classes("w-full max-w-lg p-6"):
-        ui.label("Create Custom Role").classes("text-lg font-bold text-slate-900")
+    with (
+        ui.dialog() as add_role_dialog,
+        ui.card().classes("w-full max-w-lg p-6 gap-2.5 glass-warm rounded-[16px]"),
+    ):
+        ui.label("Create Custom Role").classes("text-lg font-bold").style("color: var(--espresso);")
         scope_sel = (
             ui.select(
                 options={"department": "Department Role", "tenant": "Tenant-Wide Executive Role"},
                 value="department",
                 label="Scope",
             )
-            .props("outlined dense")
+            .props("outlined dense bg-color=white")
             .classes("w-full")
         )
-        dept_opts = {str(d["id"]): str(d["name"]) for d in state["departments"] if d.get("is_active")}
+        dept_opts = {
+            str(d["id"]): str(d["name"]) for d in state["departments"] if d.get("is_active")
+        }
         role_dept_sel = (
             ui.select(options=dept_opts, label="Home Department (for department scope)")
-            .props("outlined dense")
+            .props("outlined dense bg-color=white")
             .classes("w-full")
         )
         role_code_in = (
             ui.input(label="Role Code", placeholder="e.g. CELL_LEAD_ENG")
-            .props("outlined dense")
-            .classes("w-full")
+            .props("outlined dense bg-color=white")
+            .classes("w-full rag-mono")
         )
         role_name_in = (
             ui.input(label="Role Title", placeholder="e.g. Cell Lead Engineer")
-            .props("outlined dense")
+            .props("outlined dense bg-color=white")
             .classes("w-full")
         )
         tier_sel = (
@@ -314,10 +370,14 @@ def build_roles_grants_tab(
                 value="lead",
                 label="Role Tier",
             )
-            .props("outlined dense")
+            .props("outlined dense bg-color=white")
             .classes("w-full")
         )
-        role_desc_in = ui.input(label="Description (optional)").props("outlined dense").classes("w-full")
+        role_desc_in = (
+            ui.input(label="Description (optional)")
+            .props("outlined dense bg-color=white")
+            .classes("w-full")
+        )
         with ui.row().classes("gap-6"):
             can_upload_chk = ui.checkbox("Can upload documents", value=False)
             can_download_chk = ui.checkbox("Can download documents", value=True)
@@ -326,7 +386,10 @@ def build_roles_grants_tab(
         def render_role_err() -> None:
             if role_err["text"]:
                 ui.label(role_err["text"]).classes(
-                    "text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded p-2 w-full"
+                    "text-xs rounded-lg p-2.5 w-full"
+                ).style(
+                    "color: #8A3A32; background-color: #F9ECEA; "
+                    "border: 1px solid rgba(138, 58, 50, 0.28);"
                 )
 
         render_role_err()
@@ -392,9 +455,14 @@ def build_roles_grants_tab(
             render_scoped_grants_section.refresh()
 
         with ui.row().classes("w-full justify-end gap-2 mt-4"):
-            ui.button("Cancel", on_click=add_role_dialog.close).props("flat color=grey-7")
-            save_role_btn = ui.button("Create Role", icon="add", on_click=submit_role).classes(
-                "bg-blue-900 text-white"
+            ui.button("Cancel", on_click=add_role_dialog.close).props("flat no-caps").style(
+                "color: var(--sand);"
+            )
+            save_role_btn = (
+                ui.button("Create Role", icon="add", on_click=submit_role)
+                .props("unelevated no-caps")
+                .classes("px-4 rounded-lg text-white font-semibold")
+                .style("background-color: var(--espresso);")
             )
 
     def make_role_flag_toggle(
@@ -423,15 +491,18 @@ def build_roles_grants_tab(
         return _handler
 
     # --- Roles Card ---
-    with ui.card().classes("w-full p-5 bg-white border border-slate-200 shadow-none rounded-xl"):
+    with ui.card().classes("w-full p-5 rag-card"):
         with ui.row().classes("w-full items-center justify-between mb-3 wrap"):
             with ui.column().classes("gap-0"):
-                ui.label("Roles & Capabilities").classes("text-base font-bold text-slate-900")
+                ui.label("Roles & Capabilities").classes("text-base font-bold").style(
+                    "color: var(--espresso);"
+                )
                 ui.label(
                     "Search custom roles and toggle upload/download flags (changing a role revokes "
                     "active sessions for assigned staff)."
-                ).classes("text-xs text-slate-500")
+                ).classes("text-xs").style("color: var(--sand);")
             with ui.row().classes("items-center gap-2 wrap"):
+
                 def on_role_q(e: Any) -> None:
                     filters["role_q"] = str(e.value or "").strip().lower()
                     render_roles_section.refresh()
@@ -441,7 +512,7 @@ def build_roles_grants_tab(
                     render_roles_section.refresh()
 
                 ui.input(placeholder="Search role or dept...", on_change=on_role_q).props(
-                    "outlined dense clearable"
+                    "outlined dense clearable bg-color=white"
                 ).classes("w-52")
                 ui.select(
                     options={
@@ -453,7 +524,7 @@ def build_roles_grants_tab(
                     },
                     value="all",
                     on_change=on_role_tier,
-                ).props("outlined dense").classes("w-36")
+                ).props("outlined dense bg-color=white").classes("w-36")
                 ui.button(
                     "New Role",
                     icon="add",
@@ -469,7 +540,9 @@ def build_roles_grants_tab(
                         ),
                         add_role_dialog.open(),
                     ),
-                ).classes("bg-blue-900 text-white").props("dense unelevated")
+                ).props("dense unelevated no-caps").classes(
+                    "px-3.5 rounded-lg text-white font-semibold"
+                ).style("background-color: var(--espresso);")
 
         @ui.refreshable
         def render_roles_section() -> None:
@@ -491,14 +564,22 @@ def build_roles_grants_tab(
             shown = matched[:_MAX_VISIBLE_ROWS]
             ui.label(
                 f"Showing {len(shown)} of {len(matched)} roles"
-                + (" (narrow with search to see specific entries)" if len(matched) > _MAX_VISIBLE_ROWS else "")
-            ).classes("text-xs text-slate-500 mb-2")
+                + (
+                    " (narrow with search to see specific entries)"
+                    if len(matched) > _MAX_VISIBLE_ROWS
+                    else ""
+                )
+            ).classes("text-xs rag-tabular mb-2").style("color: var(--sand);")
             with ui.row().classes(
-                "w-full px-3 py-2 bg-slate-100 rounded-t-lg text-[11px] font-bold uppercase "
-                "text-slate-600 no-wrap"
+                "w-full px-3 py-2.5 rounded-t-lg text-[11px] font-bold uppercase "
+                "tracking-wider no-wrap"
+            ).style(
+                "background-color: var(--surface-subtle); "
+                "color: var(--sand); "
+                "border-bottom: 1px solid var(--border-hairline);"
             ):
                 ui.label("Role").classes("flex-1 min-w-[220px]")
-                ui.label("Tier").classes("w-28 text-center")
+                ui.label("Tier").classes("w-32 text-center")
                 ui.label("Upload").classes("w-28 text-center")
                 ui.label("Download").classes("w-28 text-center")
             for role in shown:
@@ -509,34 +590,59 @@ def build_roles_grants_tab(
                     if dept_id and str(dept_id) in dept_map
                     else "Tenant-Wide"
                 )
+                is_cadmin = role.get("role_tier") == "content_admin"
+                tier_style = (
+                    "background-color: #FBF2E6; color: #8C5A2B; "
+                    "border: 1px solid rgba(140, 90, 43, 0.25);"
+                    if is_cadmin
+                    else "background-color: #F5ECE3; color: #9A6B43; "
+                    "border: 1px solid rgba(154, 107, 67, 0.25);"
+                )
                 with ui.row().classes(
-                    "w-full px-3 py-2 border-b border-slate-100 items-center no-wrap hover:bg-slate-50"
-                ):
+                    "w-full px-3 py-2.5 items-center no-wrap"
+                ).style("border-bottom: 1px solid var(--border-hairline);"):
                     with ui.column().classes("flex-1 min-w-[220px] gap-0"):
-                        ui.label(str(role.get("name", ""))).classes("text-sm font-medium text-slate-800")
+                        ui.label(str(role.get("name", ""))).classes(
+                            "text-sm font-medium"
+                        ).style("color: var(--espresso);")
                         ui.label(f"{role.get('code', '')} · {dept_name}").classes(
-                            "text-[11px] text-slate-500 font-mono"
-                        )
+                            "text-[11px] rag-mono"
+                        ).style("color: var(--sand);")
+                    with ui.row().classes("w-32 justify-center"):
+                        ui.label(
+                            f"{role.get('role_tier', '')}{' (sys)' if is_sys else ''}"
+                        ).classes("rag-status-pill").style(tier_style)
                     with ui.row().classes("w-28 justify-center"):
-                        ui.badge(
-                            f"{role.get('role_tier', '')}{' (sys)' if is_sys else ''}",
-                            color="amber-8" if role.get("role_tier") == "content_admin" else "blue-8",
-                        ).classes("text-[11px]")
-                    with ui.row().classes("w-28 justify-center"):
-                        btn_up = ui.button(
-                            "Yes" if role.get("can_upload") else "No",
-                            on_click=make_role_flag_toggle(role, "can_upload"),
-                        ).props(
-                            f"dense outline size=sm color={'positive' if role.get('can_upload') else 'grey-6'}"
+                        up_on = bool(role.get("can_upload"))
+                        btn_up = (
+                            ui.button(
+                                "Yes" if up_on else "No",
+                                on_click=make_role_flag_toggle(role, "can_upload"),
+                            )
+                            .props("dense outline no-caps size=sm")
+                            .classes("rounded-lg px-2.5")
+                            .style(
+                                "color: #3F5E45; border-color: rgba(63, 94, 69, 0.35);"
+                                if up_on
+                                else "color: var(--sand); border-color: rgba(133, 117, 103, 0.3);"
+                            )
                         )
                         if is_sys:
                             btn_up.disable()
                     with ui.row().classes("w-28 justify-center"):
-                        btn_dl = ui.button(
-                            "Yes" if role.get("can_download") else "No",
-                            on_click=make_role_flag_toggle(role, "can_download"),
-                        ).props(
-                            f"dense outline size=sm color={'positive' if role.get('can_download') else 'grey-6'}"
+                        dl_on = bool(role.get("can_download"))
+                        btn_dl = (
+                            ui.button(
+                                "Yes" if dl_on else "No",
+                                on_click=make_role_flag_toggle(role, "can_download"),
+                            )
+                            .props("dense outline no-caps size=sm")
+                            .classes("rounded-lg px-2.5")
+                            .style(
+                                "color: #3F5E45; border-color: rgba(63, 94, 69, 0.35);"
+                                if dl_on
+                                else "color: var(--sand); border-color: rgba(133, 117, 103, 0.3);"
+                            )
                         )
                         if is_sys:
                             btn_dl.disable()
@@ -544,13 +650,13 @@ def build_roles_grants_tab(
         render_roles_section()
 
     # --- Cross-Department Grants ---
-    with ui.card().classes("w-full p-5 bg-white border border-slate-200 shadow-none rounded-xl"):
+    with ui.card().classes("w-full p-5 rag-card"):
         ui.label("Cross-Department & Executive Read Grants").classes(
-            "text-base font-bold text-slate-900"
-        )
+            "text-base font-bold"
+        ).style("color: var(--espresso);")
         ui.label(
             "Leave document types empty to allow all approved document types in the target department."
-        ).classes("text-xs text-slate-500 mb-3")
+        ).classes("text-xs mb-3").style("color: var(--sand);")
 
         @ui.refreshable
         def render_cross_grants_section() -> None:
@@ -566,7 +672,7 @@ def build_roles_grants_tab(
             with ui.row().classes("w-full items-end gap-3 mb-4 wrap"):
                 src_role_sel = (
                     ui.select(options=custom_role_opts, label="Source Role", with_input=True)
-                    .props("outlined dense")
+                    .props("outlined dense bg-color=white")
                     .classes("min-w-[260px] flex-1")
                 )
                 grant_type_sel = (
@@ -578,12 +684,12 @@ def build_roles_grants_tab(
                         value="cross_department",
                         label="Grant Type",
                     )
-                    .props("outlined dense")
+                    .props("outlined dense bg-color=white")
                     .classes("w-44")
                 )
                 tgt_dept_sel = (
                     ui.select(options=dept_opts, label="Target Department")
-                    .props("outlined dense")
+                    .props("outlined dense bg-color=white")
                     .classes("w-56")
                 )
                 doc_types_sel = (
@@ -593,13 +699,15 @@ def build_roles_grants_tab(
                         value=[],
                         label="Doc Types (blank = all)",
                     )
-                    .props("outlined dense use-chips")
+                    .props("outlined dense use-chips bg-color=white")
                     .classes("min-w-[220px]")
                 )
 
                 async def save_cross_grant() -> None:
                     if not (src_role_sel.value and tgt_dept_sel.value):
-                        ui.notify("Select both a source role and target department.", type="negative")
+                        ui.notify(
+                            "Select both a source role and target department.", type="negative"
+                        )
                         return
                     res = await api_request(
                         "POST",
@@ -623,17 +731,19 @@ def build_roles_grants_tab(
                     await reload_org_data()
                     render_cross_grants_section.refresh()
 
-                ui.button("Save Grant", icon="link", on_click=save_cross_grant).classes(
-                    "bg-teal-700 text-white"
-                ).props("dense unelevated")
+                ui.button("Save Grant", icon="link", on_click=save_cross_grant).props(
+                    "dense unelevated no-caps"
+                ).classes("px-3.5 rounded-lg text-white font-semibold").style(
+                    "background-color: var(--bronze);"
+                )
 
             def on_grant_q(e: Any) -> None:
                 filters["grant_q"] = str(e.value or "").strip().lower()
                 render_grant_rows.refresh()
 
-            ui.input(placeholder="Filter existing grants by role or dept...", on_change=on_grant_q).props(
-                "outlined dense clearable"
-            ).classes("w-72 mb-2")
+            ui.input(
+                placeholder="Filter existing grants by role or dept...", on_change=on_grant_q
+            ).props("outlined dense clearable bg-color=white").classes("w-72 mb-2")
 
             def make_del_cross(grant_id: str) -> Callable[[], Awaitable[None]]:
                 async def _handler() -> None:
@@ -666,33 +776,42 @@ def build_roles_grants_tab(
                         continue
                     rows.append((g, src_name, tgt_name))
 
-                ui.label(f"Showing {min(len(rows), _MAX_VISIBLE_ROWS)} of {len(rows)} grants").classes(
-                    "text-xs text-slate-500 mb-1"
-                )
+                ui.label(
+                    f"Showing {min(len(rows), _MAX_VISIBLE_ROWS)} of {len(rows)} grants"
+                ).classes("text-xs rag-tabular mb-1").style("color: var(--sand);")
                 for g, src_name, tgt_name in rows[:_MAX_VISIBLE_ROWS]:
                     types = ", ".join(g.get("allowed_doc_types") or []) or "All doc types"
                     with ui.row().classes(
-                        "w-full px-2 py-2 border-b border-slate-100 items-center gap-3 no-wrap text-xs"
-                    ):
-                        ui.label(src_name).classes("w-52 font-medium text-slate-800")
-                        ui.badge(str(g.get("grant_type", "")), color="indigo").classes("text-[10px]")
-                        ui.label(f"→ {tgt_name}").classes("w-52 text-slate-700")
-                        ui.label(types).classes("flex-1 text-slate-500")
+                        "w-full px-2 py-2.5 items-center gap-3 no-wrap text-xs"
+                    ).style("border-bottom: 1px solid var(--border-hairline);"):
+                        ui.label(src_name).classes("w-52 font-medium").style(
+                            "color: var(--espresso);"
+                        )
+                        ui.label(str(g.get("grant_type", ""))).classes(
+                            "text-[10px] font-semibold px-2 py-0.5 rounded-full rag-mono"
+                        ).style(
+                            "background-color: #F5ECE3; color: #9A6B43; "
+                            "border: 1px solid rgba(154, 107, 67, 0.25);"
+                        )
+                        ui.label(f"→ {tgt_name}").classes("w-52").style("color: var(--walnut);")
+                        ui.label(types).classes("flex-1").style("color: var(--sand);")
                         ui.button(
                             icon="delete",
                             on_click=make_del_cross(str(g["id"])),
-                        ).props("flat dense round color=negative size=sm")
+                        ).props("flat dense round size=sm").style("color: #8A3A32;")
 
             render_grant_rows()
 
         render_cross_grants_section()
 
     # --- Scoped Grants ---
-    with ui.card().classes("w-full p-5 bg-white border border-slate-200 shadow-none rounded-xl"):
-        ui.label("Project / Case Scoped Grants").classes("text-base font-bold text-slate-900")
+    with ui.card().classes("w-full p-5 rag-card"):
+        ui.label("Project / Case Scoped Grants").classes("text-base font-bold").style(
+            "color: var(--espresso);"
+        )
         ui.label(
             "Bind a scope_key (e.g. project:press-x200 or patient:case-881) to a custom role."
-        ).classes("text-xs text-slate-500 mb-3")
+        ).classes("text-xs mb-3").style("color: var(--sand);")
 
         @ui.refreshable
         def render_scoped_grants_section() -> None:
@@ -707,13 +826,13 @@ def build_roles_grants_tab(
             with ui.row().classes("w-full items-end gap-3 mb-4 wrap"):
                 sc_role_sel = (
                     ui.select(options=custom_role_opts, label="Role", with_input=True)
-                    .props("outlined dense")
+                    .props("outlined dense bg-color=white")
                     .classes("min-w-[260px] flex-1")
                 )
                 sc_key_in = (
                     ui.input(label="Scope Key", placeholder="e.g. project:press-x200")
-                    .props("outlined dense")
-                    .classes("w-60")
+                    .props("outlined dense bg-color=white")
+                    .classes("w-60 rag-mono")
                 )
 
                 async def save_scoped() -> None:
@@ -745,9 +864,11 @@ def build_roles_grants_tab(
                     await reload_org_data()
                     render_scoped_grants_section.refresh()
 
-                ui.button("Bind Scope", icon="vpn_key", on_click=save_scoped).classes(
-                    "bg-purple text-white"
-                ).props("dense unelevated")
+                ui.button("Bind Scope", icon="vpn_key", on_click=save_scoped).props(
+                    "dense unelevated no-caps"
+                ).classes("px-3.5 rounded-lg text-white font-semibold").style(
+                    "background-color: var(--espresso);"
+                )
 
             def make_del_scoped(grant_id: str) -> Callable[[], Awaitable[None]]:
                 async def _handler() -> None:
@@ -769,7 +890,9 @@ def build_roles_grants_tab(
 
             grants: list[dict[str, Any]] = state["scoped_grants"]
             if not grants:
-                ui.label("No scoped grants configured.").classes("text-xs text-slate-500")
+                ui.label("No scoped grants configured.").classes("text-xs").style(
+                    "color: var(--sand);"
+                )
                 return
             for g in grants:
                 r_obj = role_map.get(str(g.get("role_id")), {})
@@ -779,14 +902,19 @@ def build_roles_grants_tab(
                     else f"Employee ID: {g.get('employee_id')}"
                 )
                 with ui.row().classes(
-                    "w-full px-2 py-2 border-b border-slate-100 items-center gap-3 text-xs"
-                ):
-                    ui.badge(str(g.get("scope_key", "")), color="purple").classes("text-xs")
-                    ui.label(subject).classes("flex-1 text-slate-700")
+                    "w-full px-2 py-2.5 items-center gap-3 text-xs"
+                ).style("border-bottom: 1px solid var(--border-hairline);"):
+                    ui.label(str(g.get("scope_key", ""))).classes(
+                        "text-xs font-semibold px-2.5 py-0.5 rounded-full rag-mono"
+                    ).style(
+                        "background-color: #F5ECE3; color: #9A6B43; "
+                        "border: 1px solid rgba(154, 107, 67, 0.28);"
+                    )
+                    ui.label(subject).classes("flex-1").style("color: var(--walnut);")
                     ui.button(
                         icon="delete",
                         on_click=make_del_scoped(str(g["id"])),
-                    ).props("flat dense round color=negative size=sm")
+                    ).props("flat dense round size=sm").style("color: #8A3A32;")
 
         render_scoped_grants_section()
 
@@ -804,27 +932,42 @@ def build_employees_tab(
     otp_state: dict[str, str] = {"title": "", "code": "", "expires": "", "emp_code": ""}
 
     # --- One-Time Activation / Reset Code Dialog (shown once) ---
-    with ui.dialog().props("persistent") as otp_dialog, ui.card().classes("w-full max-w-md p-6"):
+    with (
+        ui.dialog().props("persistent") as otp_dialog,
+        ui.card().classes("w-full max-w-md p-6 gap-2 glass-warm rounded-[16px]"),
+    ):
+
         @ui.refreshable
         def render_otp_body() -> None:
-            ui.label(otp_state["title"]).classes("text-lg font-bold text-slate-900")
+            ui.label(otp_state["title"]).classes("text-lg font-bold").style(
+                "color: var(--espresso);"
+            )
             ui.label(
                 "Share this single-use code directly with the employee. It cannot be viewed again "
                 "after closing this dialog."
-            ).classes("text-xs text-slate-600 mt-1")
+            ).classes("text-xs mt-1 leading-relaxed").style("color: var(--walnut);")
             with ui.card().classes(
-                "w-full p-4 my-3 bg-slate-900 text-white shadow-none items-center rounded-lg"
+                "w-full p-4 my-3 shadow-none items-center rounded-xl"
+            ).style(
+                "background-color: var(--espresso); "
+                "border: 1px solid rgba(154, 107, 67, 0.4);"
             ):
-                ui.label(f"Employee ID: {otp_state['emp_code']}").classes("text-xs text-slate-300")
+                ui.label(f"Employee ID: {otp_state['emp_code']}").classes(
+                    "text-xs rag-mono"
+                ).style("color: rgba(250, 247, 242, 0.72);")
                 ui.label(otp_state["code"]).classes(
-                    "text-2xl font-mono font-bold tracking-widest text-emerald-300 mt-1"
-                )
-            ui.label(f"Expires: {otp_state['expires']}").classes("text-xs text-slate-500")
+                    "text-2xl rag-mono font-bold tracking-widest mt-1 select-all"
+                ).style("color: #F5ECE3;")
+            ui.label(f"Expires: {otp_state['expires']}").classes("text-xs rag-tabular").style(
+                "color: var(--sand);"
+            )
 
         render_otp_body()
         with ui.row().classes("w-full justify-end mt-4"):
-            ui.button("I Have Saved This Code", icon="check", on_click=otp_dialog.close).classes(
-                "bg-blue-900 text-white"
+            ui.button("I Have Saved This Code", icon="check", on_click=otp_dialog.close).props(
+                "unelevated no-caps"
+            ).classes("px-4 rounded-lg text-white font-semibold").style(
+                "background-color: var(--espresso);"
             )
 
     def show_otp_dialog(title: str, emp_data: dict[str, Any]) -> None:
@@ -836,43 +979,51 @@ def build_employees_tab(
         otp_dialog.open()
 
     # --- Onboard Employee Dialog ---
-    with ui.dialog() as onboard_dialog, ui.card().classes("w-full max-w-lg p-6"):
-        ui.label("Onboard New Employee").classes("text-lg font-bold text-slate-900")
+    with (
+        ui.dialog() as onboard_dialog,
+        ui.card().classes("w-full max-w-lg p-6 gap-2.5 glass-warm rounded-[16px]"),
+    ):
+        ui.label("Onboard New Employee").classes("text-lg font-bold").style(
+            "color: var(--espresso);"
+        )
         ui.label(
             "Creates the account without a password and issues a one-time activation code."
-        ).classes("text-xs text-slate-500 mb-2")
+        ).classes("text-xs mb-1").style("color: var(--sand);")
 
         emp_code_in = (
             ui.input(label="Employee ID", placeholder="e.g. AST_ENG01")
-            .props("outlined dense")
-            .classes("w-full")
+            .props("outlined dense bg-color=white")
+            .classes("w-full rag-mono")
         )
         full_name_in = (
             ui.input(label="Full Name", placeholder="e.g. Aarav Patel")
-            .props("outlined dense")
+            .props("outlined dense bg-color=white")
             .classes("w-full")
         )
         email_in = (
             ui.input(label="Work Email", placeholder="e.g. aarav@company.example")
-            .props("outlined dense")
+            .props("outlined dense bg-color=white")
             .classes("w-full")
         )
         role_sel = (
             ui.select(options={}, label="Assigned Role", with_input=True)
-            .props("outlined dense")
+            .props("outlined dense bg-color=white")
             .classes("w-full")
         )
         ttl_in = (
             ui.number(label="Activation Code TTL (hours)", value=48, min=1, max=168)
-            .props("outlined dense")
-            .classes("w-full")
+            .props("outlined dense bg-color=white")
+            .classes("w-full rag-tabular")
         )
 
         @ui.refreshable
         def render_create_err() -> None:
             if create_err["text"]:
                 ui.label(create_err["text"]).classes(
-                    "text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded p-2 w-full"
+                    "text-xs rounded-lg p-2.5 w-full"
+                ).style(
+                    "color: #8A3A32; background-color: #F9ECEA; "
+                    "border: 1px solid rgba(138, 58, 50, 0.28);"
                 )
 
         render_create_err()
@@ -897,7 +1048,6 @@ def build_employees_tab(
 
             role_map = build_role_lookup(state["roles"])
             chosen_role = role_map.get(str(role_id), {})
-            # Auto-derive department_id directly from the selected role to prevent mismatches.
             dept_id = (
                 chosen_role.get("department_id")
                 if chosen_role.get("scope") == "department"
@@ -939,9 +1089,14 @@ def build_employees_tab(
             show_otp_dialog("Employee Created — One-Time Activation Code", res.data)
 
         with ui.row().classes("w-full justify-end gap-2 mt-4"):
-            ui.button("Cancel", on_click=onboard_dialog.close).props("flat color=grey-7")
-            create_emp_btn = ui.button("Create & Issue Code", icon="person_add", on_click=submit_employee).classes(
-                "bg-blue-900 text-white"
+            ui.button("Cancel", on_click=onboard_dialog.close).props("flat no-caps").style(
+                "color: var(--sand);"
+            )
+            create_emp_btn = (
+                ui.button("Create & Issue Code", icon="person_add", on_click=submit_employee)
+                .props("unelevated no-caps")
+                .classes("px-4 rounded-lg text-white font-semibold")
+                .style("background-color: var(--espresso);")
             )
 
     def open_onboard_dialog() -> None:
@@ -999,24 +1154,29 @@ def build_employees_tab(
 
         return _handler
 
-    with ui.card().classes("w-full p-5 bg-white border border-slate-200 shadow-none rounded-xl"):
+    with ui.card().classes("w-full p-5 rag-card"):
         with ui.row().classes("w-full items-center justify-between mb-3 wrap"):
             with ui.column().classes("gap-0"):
-                ui.label("Employee Roster").classes("text-base font-bold text-slate-900")
+                ui.label("Employee Roster").classes("text-base font-bold").style(
+                    "color: var(--espresso);"
+                )
                 ui.label(
                     "Passwordless onboarding, one-time password resets, and instant deactivation."
-                ).classes("text-xs text-slate-500")
+                ).classes("text-xs").style("color: var(--sand);")
             with ui.row().classes("items-center gap-2 wrap"):
+
                 def on_emp_q(e: Any) -> None:
                     emp_search["q"] = str(e.value or "").strip().lower()
                     render_emp_list.refresh()
 
-                ui.input(placeholder="Search ID, name, or email...", on_change=on_emp_q).props(
-                    "outlined dense clearable"
-                ).classes("w-60")
-                ui.button("Onboard Employee", icon="person_add", on_click=open_onboard_dialog).classes(
-                    "bg-blue-900 text-white"
-                ).props("dense unelevated")
+                ui.input(
+                    placeholder="Search ID, name, or email...", on_change=on_emp_q
+                ).props("outlined dense clearable bg-color=white").classes("w-60")
+                ui.button(
+                    "Onboard Employee", icon="person_add", on_click=open_onboard_dialog
+                ).props("dense unelevated no-caps").classes(
+                    "px-3.5 rounded-lg text-white font-semibold"
+                ).style("background-color: var(--espresso);")
 
         @ui.refreshable
         def render_emp_list() -> None:
@@ -1030,59 +1190,95 @@ def build_employees_tab(
                 or q in str(emp.get("email", "")).lower()
             ]
             if not rows:
-                ui.label("No employees match your filter.").classes("text-sm text-slate-500")
+                ui.label("No employees match your filter.").classes("text-sm").style(
+                    "color: var(--sand);"
+                )
                 return
             with ui.row().classes(
-                "w-full px-3 py-2 bg-slate-100 rounded-t-lg text-[11px] font-bold uppercase "
-                "text-slate-600 no-wrap"
+                "w-full px-3 py-2.5 rounded-t-lg text-[11px] font-bold uppercase "
+                "tracking-wider no-wrap"
+            ).style(
+                "background-color: var(--surface-subtle); "
+                "color: var(--sand); "
+                "border-bottom: 1px solid var(--border-hairline);"
             ):
                 ui.label("Employee").classes("w-56")
                 ui.label("Role & Department").classes("flex-1 min-w-[200px]")
-                ui.label("Status").classes("w-36 text-center")
+                ui.label("Status").classes("w-40 text-center")
                 ui.label("Actions").classes("w-48 text-right")
             for emp in rows:
                 is_active = bool(emp.get("is_active"))
                 is_activated = bool(emp.get("is_activated"))
                 is_self = str(emp.get("id")) == my_emp_id
                 is_content_admin = emp.get("role_tier") == "content_admin"
+                active_style = (
+                    "background-color: #EDF3EE; color: #3F5E45; "
+                    "border: 1px solid rgba(63, 94, 69, 0.22);"
+                    if is_active
+                    else "background-color: #F3ECE1; color: #857567; "
+                    "border: 1px solid rgba(133, 117, 103, 0.22);"
+                )
+                otp_style = (
+                    "background-color: #F5ECE3; color: #9A6B43; "
+                    "border: 1px solid rgba(154, 107, 67, 0.25);"
+                    if is_activated
+                    else "background-color: #FBF2E6; color: #8C5A2B; "
+                    "border: 1px solid rgba(140, 90, 43, 0.25);"
+                )
+                toggle_style = (
+                    "color: #8A3A32; border-color: rgba(138, 58, 50, 0.35);"
+                    if is_active
+                    else "color: #3F5E45; border-color: rgba(63, 94, 69, 0.35);"
+                )
                 with ui.row().classes(
-                    "w-full px-3 py-2.5 border-b border-slate-100 items-center no-wrap hover:bg-slate-50"
-                ):
+                    "w-full px-3 py-2.5 items-center no-wrap"
+                ).style("border-bottom: 1px solid var(--border-hairline);"):
                     with ui.column().classes("w-56 gap-0"):
-                        ui.label(f"{emp.get('full_name', '')} ({emp.get('employee_code', '')})").classes(
-                            "text-sm font-medium text-slate-800"
+                        ui.label(
+                            f"{emp.get('full_name', '')} ({emp.get('employee_code', '')})"
+                        ).classes("text-sm font-medium").style("color: var(--espresso);")
+                        ui.label(str(emp.get("email", ""))).classes("text-[11px]").style(
+                            "color: var(--sand);"
                         )
-                        ui.label(str(emp.get("email", ""))).classes("text-[11px] text-slate-500")
                     with ui.column().classes("flex-1 min-w-[200px] gap-0"):
-                        ui.label(f"{emp.get('role_name', '')} ({emp.get('role_tier', '')})").classes(
-                            "text-xs font-medium text-slate-700"
-                        )
+                        ui.label(
+                            f"{emp.get('role_name', '')} ({emp.get('role_tier', '')})"
+                        ).classes("text-xs font-medium").style("color: var(--walnut);")
                         ui.label(str(emp.get("department_name") or "Tenant-Wide")).classes(
-                            "text-[11px] text-slate-500"
-                        )
-                    with ui.row().classes("w-36 justify-center gap-1 wrap"):
-                        ui.badge(
-                            "Active" if is_active else "Inactive",
-                            color="positive" if is_active else "grey-6",
-                        ).classes("text-[10px]")
-                        ui.badge(
-                            "Set" if is_activated else "Pending OTP",
-                            color="teal-7" if is_activated else "warning",
-                        ).classes("text-[10px]")
+                            "text-[11px]"
+                        ).style("color: var(--sand);")
+                    with ui.row().classes("w-40 justify-center gap-1 wrap"):
+                        ui.label("Active" if is_active else "Inactive").classes(
+                            "rag-status-pill"
+                        ).style(active_style)
+                        ui.label("Set" if is_activated else "Pending OTP").classes(
+                            "rag-status-pill"
+                        ).style(otp_style)
                     with ui.row().classes("w-48 justify-end gap-1 no-wrap"):
                         if not (is_self or is_content_admin):
-                            reset_btn = ui.button(
-                                "Reset",
-                                icon="vpn_key",
-                                on_click=make_reset_handler(emp),
-                            ).props("dense outline size=sm color=primary")
+                            reset_btn = (
+                                ui.button(
+                                    "Reset",
+                                    icon="vpn_key",
+                                    on_click=make_reset_handler(emp),
+                                )
+                                .props("dense outline no-caps size=sm")
+                                .classes("rounded-lg px-2")
+                                .style(
+                                    "color: var(--bronze); "
+                                    "border-color: rgba(154, 107, 67, 0.42);"
+                                )
+                            )
                             if not is_active:
                                 reset_btn.disable()
-                        toggle_btn = ui.button(
-                            "Off" if is_active else "On",
-                            on_click=make_toggle_emp(emp),
-                        ).props(
-                            f"dense outline size=sm color={'negative' if is_active else 'positive'}"
+                        toggle_btn = (
+                            ui.button(
+                                "Off" if is_active else "On",
+                                on_click=make_toggle_emp(emp),
+                            )
+                            .props("dense outline no-caps size=sm")
+                            .classes("rounded-lg px-2.5")
+                            .style(toggle_style)
                         )
                         if is_self:
                             toggle_btn.disable()

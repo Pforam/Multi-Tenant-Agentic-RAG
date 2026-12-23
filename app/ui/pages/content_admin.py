@@ -127,6 +127,7 @@ def register_content_admin_page() -> None:
         render_top_bar(session, "Content Admin Studio · Org, Knowledge, Feedback & BYOK")
 
         with ui.column().classes("w-full max-w-7xl mx-auto p-6 gap-5"):
+
             @ui.refreshable
             def render_kpis() -> None:
                 active_depts = sum(1 for d in state["departments"] if d.get("is_active"))
@@ -134,23 +135,26 @@ def register_content_admin_page() -> None:
                 pending_docs = len(state["pending_revisions"])
                 pending_fb = int((state.get("feedback_stats") or {}).get("pending", 0))
                 with ui.row().classes("w-full gap-4 wrap"):
-                    render_kpi_card("Active Depts", active_depts, "account_tree", "text-blue-900")
-                    render_kpi_card("Active Staff", active_emps, "groups", "text-teal-700")
-                    render_kpi_card("Pending Docs", pending_docs, "pending_actions", "text-amber-700")
-                    render_kpi_card("Pending Feedback", pending_fb, "rate_review", "text-purple")
+                    render_kpi_card("Active Depts", active_depts, "account_tree")
+                    render_kpi_card("Active Staff", active_emps, "groups")
+                    render_kpi_card("Pending Docs", pending_docs, "pending_actions")
+                    render_kpi_card("Pending Feedback", pending_fb, "rate_review")
 
             render_kpis()
 
             with (
-                ui.card().classes("w-full p-2 bg-white border border-slate-200 shadow-none rounded-xl"),
-                ui.tabs().classes("w-full") as tabs,
+                ui.card().classes("w-full p-2 rag-card"),
+                ui.tabs()
+                .classes("w-full")
+                .props("dense indicator-color=secondary active-color=primary align=center")
+                as tabs,
             ):
-                tab_depts = ui.tab("Departments & Quota", icon="account_tree")
-                tab_roles = ui.tab("Roles & Grants", icon="admin_panel_settings")
-                tab_emps = ui.tab("Employees", icon="groups")
-                tab_docs = ui.tab("Documents & Revisions", icon="folder_open")
-                tab_fb = ui.tab("Feedback", icon="rate_review")
-                tab_byok = ui.tab("BYOK API Key", icon="key")
+                tab_depts = ui.tab("Departments & Quota", icon="account_tree").props("no-caps")
+                tab_roles = ui.tab("Roles & Grants", icon="admin_panel_settings").props("no-caps")
+                tab_emps = ui.tab("Employees", icon="groups").props("no-caps")
+                tab_docs = ui.tab("Documents & Revisions", icon="folder_open").props("no-caps")
+                tab_fb = ui.tab("Feedback", icon="rate_review").props("no-caps")
+                tab_byok = ui.tab("BYOK API Key", icon="key").props("no-caps")
 
             with ui.tab_panels(tabs, value=tab_depts).classes("w-full bg-transparent"):
                 with ui.tab_panel(tab_depts).classes("p-0 gap-4"):

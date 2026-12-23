@@ -328,17 +328,22 @@ def render_top_bar(
 
         if show_user_controls:
             with ui.row().classes("items-center gap-3 wrap"):
-                with ui.column().classes("items-end gap-0"):
-                    with ui.row().classes("items-center gap-2 no-wrap"):
-                        ui.label(f"{full_name} ({emp_code})").classes(
-                            "text-xs font-semibold rag-tabular"
-                        ).style("color: var(--espresso);")
-                        ui.label(badge_label).classes(
-                            "text-[10px] font-semibold px-2 py-0.5 rounded-full rag-mono"
-                        ).style(badge_style)
-                    ui.label(f"{tenant_name} · {tenant_code}").classes(
-                        "text-[11px] rag-mono"
-                    ).style("color: var(--sand);")
+                if role_type == "super_admin":
+                    ui.label("Platform Operator").classes(
+                        "text-xs font-semibold px-2.5 py-0.5 rounded-full"
+                    ).style(badge_style)
+                else:
+                    with ui.column().classes("items-end gap-0"):
+                        with ui.row().classes("items-center gap-2 no-wrap"):
+                            ui.label(f"{full_name} ({emp_code})").classes(
+                                "text-xs font-semibold rag-tabular"
+                            ).style("color: var(--espresso);")
+                            ui.label(badge_label).classes(
+                                "text-[10px] font-semibold px-2 py-0.5 rounded-full rag-mono"
+                            ).style(badge_style)
+                        ui.label(f"{tenant_name} · {tenant_code}").classes(
+                            "text-[11px] rag-mono"
+                        ).style("color: var(--sand);")
 
                 ui.button(
                     "Logout",

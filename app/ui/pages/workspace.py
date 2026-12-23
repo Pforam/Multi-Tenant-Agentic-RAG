@@ -242,27 +242,31 @@ def register_workspace_page() -> None:
             show_user_controls=False,
         )
 
-        # Left Navy Sidebar
+# Left Espresso Sidebar
         with (
             ui.left_drawer(value=True, fixed=True, bordered=False)
             .props("width=268 breakpoint=1024")
             .classes("p-0")
-            .style("background-color: var(--color-navy); color: #FFFFFF;"),
+            .style("background-color: var(--espresso); color: #FAF7F2;"),
             ui.column()
             .classes("w-full justify-between p-4 gap-4 no-wrap")
-            .style("min-height: 100%; background-color: var(--color-navy);"),
+            .style("min-height: 100%; background-color: var(--espresso);"),
         ):
             with ui.column().classes("w-full gap-4 no-wrap"):
                 with (
                     ui.card()
                     .classes("w-full p-4 shadow-none rounded-xl")
                     .style(
-                        "background-color: var(--color-sidebar-card); "
-                        "border: 1px solid rgba(255,255,255,0.12);"
+                        "background-color: rgba(250, 247, 242, 0.06); "
+                        "border: 1px solid rgba(250, 247, 242, 0.12);"
                     )
                 ):
-                    ui.label("Agentic RAG").classes("text-base font-bold text-white leading-tight")
-                    ui.label(tenant_name).classes("text-xs mt-0.5").style("color: #CBD5E1;")
+                    ui.label("Agentic RAG").classes("text-base font-bold leading-tight").style(
+                        "color: #FAF7F2;"
+                    )
+                    ui.label(tenant_name).classes("text-xs mt-0.5").style(
+                        "color: rgba(250, 247, 242, 0.68);"
+                    )
 
                 with ui.column().classes("w-full gap-1.5 no-wrap"):
                     nav_buttons["chat"] = (
@@ -293,14 +297,14 @@ def register_workspace_page() -> None:
                         .classes("rag-nav-btn")
                     )
 
-                ui.separator().style("background-color: rgba(255,255,255,0.14);")
+                ui.separator().style("background-color: rgba(250, 247, 242, 0.12);")
 
             with (
                 ui.card()
                 .classes("w-full p-3.5 shadow-none rounded-xl gap-3")
                 .style(
-                    "background-color: var(--color-sidebar-card); "
-                    "border: 1px solid rgba(255,255,255,0.12);"
+                    "background-color: rgba(250, 247, 242, 0.06); "
+                    "border: 1px solid rgba(250, 247, 242, 0.12);"
                 )
             ):
                 with ui.row().classes("w-full items-center gap-3 no-wrap"):
@@ -309,23 +313,27 @@ def register_workspace_page() -> None:
                         .classes("flex items-center justify-center rounded-full shrink-0")
                         .style(
                             "width: 38px; height: 38px; "
-                            "border: 1.5px solid rgba(255,255,255,0.45);"
+                            "border: 1.5px solid rgba(245, 236, 227, 0.45);"
                         )
                     ):
-                        ui.icon("person_outline", size="sm").classes("text-white")
+                        ui.icon("person_outline", size="sm").style("color: #FAF7F2;")
                     with ui.column().classes("gap-0 min-w-0 flex-1"):
-                        ui.label(full_name).classes("text-sm font-semibold text-white truncate")
+                        ui.label(full_name).classes("text-sm font-semibold truncate").style(
+                            "color: #FAF7F2;"
+                        )
                         if profile_secondary:
                             ui.label(profile_secondary).classes("text-xs truncate").style(
-                                "color: #CBD5E1;"
+                                "color: rgba(250, 247, 242, 0.68);"
                             )
 
                 ui.button(
                     "Logout",
                     icon="logout",
                     on_click=logout_and_redirect,
-                ).props("outline no-caps").classes("w-full rounded-lg text-white").style(
-                    "border-color: rgba(255,255,255,0.35); color: #FFFFFF;"
+                ).props("outline no-caps color=white").classes(
+                    "w-full rounded-lg text-white"
+                ).style(
+                    "border-color: rgba(250, 247, 242, 0.42); color: #FAF7F2 !important;"
                 )
 
         # Viewport-Locked Content Shell (scrolling stays inside chat/feedback/sub-panels)
@@ -336,8 +344,9 @@ def register_workspace_page() -> None:
                     .props("flat dense no-caps")
                     .classes("px-2.5 py-1 rounded-lg text-sm font-semibold")
                     .style(
-                        "color: var(--color-purple); "
-                        "background-color: var(--color-selected-bg);"
+                        "color: var(--bronze); "
+                        "background-color: #F5ECE3; "
+                        "border: 1px solid rgba(154, 107, 67, 0.22);"
                     )
                 )
             back_bar_ref["row"] = back_row

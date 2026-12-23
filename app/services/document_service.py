@@ -1042,7 +1042,8 @@ async def resolve_document_file_for_delivery(
 ) -> tuple[Path, DocumentVersion]:
     """Locate an RLS-authorized document revision on disk or raise uniform 404."""
     doc, _, version = await _fetch_doc_version_for_read(db, session, document_id, version_id)
-    await _verify_download_permission(db, session, doc)
+    if not inline_preview:
+        await _verify_download_permission(db, session, doc)
 
     if inline_preview and version.mime_type not in INLINE_PREVIEW_MIMES:
         raise HTTPException(
@@ -1073,9 +1074,9 @@ async def preview_document_chunks(
 ) -> DocumentChunkPreviewResponse:
     """Extract and chunk an RLS-authorized document version without storing embeddings."""
     doc, dept, version = await _fetch_doc_version_for_read(db, session, document_id, version_id)
-    await _verify_download_permission(db, session, doc)
 
     file_path = resolve_storage_path(version.storage_rel_path, storage_root=storage_root)
+    ...
     if not file_path.is_file():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

@@ -1,6 +1,5 @@
 import uuid
-from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
 from fastapi.responses import FileResponse
@@ -36,22 +35,6 @@ router = APIRouter(
 UploadSession = Annotated[AuthSessionData, Depends(require_permission("documents:upload"))]
 DownloadSession = Annotated[AuthSessionData, Depends(require_permission("documents:download"))]
 ManageDocsSession = Annotated[AuthSessionData, Depends(require_permission("documents:manage"))]
-
-
-def _build_file_response(
-    file_path: str | Path,
-    version: Any,
-    *,
-    inline: bool,
-) -> FileResponse:
-    """Return a FileResponse with nosniff enabled for downloads and inline previews."""
-    return FileResponse(
-        path=file_path,
-        media_type=version.mime_type,
-        filename=version.original_filename,
-        content_disposition_type="inline" if inline else "attachment",
-        headers={"X-Content-Type-Options": "nosniff"},
-    )
 
 
 @router.post(
@@ -276,7 +259,13 @@ async def download_document(
         version_id=version_id,
         inline_preview=False,
     )
-    return _build_file_response(file_path, version, inline=False)
+    return FileResponse(
+        path=file_path,
+        media_type=version.mime_type,
+        filename=version.original_filename,
+        content_disposition_type="attachment",
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.get("/{document_id}/preview")
@@ -294,4 +283,10 @@ async def preview_document(
         version_id=version_id,
         inline_preview=True,
     )
-    return _build_file_response(file_path, version, inline=True)
+    return FileResponse(
+        path=file_path,
+        media_type=version.mime_type,
+        filename=version.original_filename,
+        content_disposition_type="inline",
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
