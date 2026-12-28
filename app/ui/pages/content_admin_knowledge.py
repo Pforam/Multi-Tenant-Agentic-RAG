@@ -1,3 +1,4 @@
+import base64
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -11,6 +12,13 @@ from app.ui.pages.content_admin_helpers import (
     format_file_size,
     format_timestamp,
 )
+from app.ui.pages.workspace_files import (
+    _MAX_PREVIEW_BYTES,
+    _MAX_TEXT_PREVIEW_CHARS,
+    _cleanup_blob_js,
+    _render_blob_js,
+    _resolve_preview_kind,
+)
 from app.ui.session_ui import get_ui_token
 
 
@@ -18,22 +26,22 @@ def _status_pill_style(status: str) -> str:
     st = status.lower()
     if st == "approved":
         return (
-            "background-color: #EDF3EE; color: #3F5E45; "
-            "border: 1px solid rgba(63, 94, 69, 0.22);"
+            "background-color: var(--color-approved-bg); color: var(--color-approved-text); "
+            "border: 1px solid rgba(22, 101, 52, 0.22);"
         )
     if st == "pending":
         return (
-            "background-color: #FBF2E6; color: #8C5A2B; "
-            "border: 1px solid rgba(140, 90, 43, 0.25);"
+            "background-color: var(--color-pending-bg); color: var(--color-pending-text); "
+            "border: 1px solid rgba(146, 64, 14, 0.25);"
         )
     if st in {"rejected", "denied"}:
         return (
-            "background-color: #F9ECEA; color: #8A3A32; "
-            "border: 1px solid rgba(138, 58, 50, 0.25);"
+            "background-color: var(--color-denied-bg); color: var(--color-denied-text); "
+            "border: 1px solid rgba(153, 27, 27, 0.25);"
         )
     return (
-        "background-color: #F3ECE1; color: #857567; "
-        "border: 1px solid rgba(133, 117, 103, 0.22);"
+        "background-color: var(--surface-subtle); color: var(--sand); "
+        "border: 1px solid var(--border-hairline);"
     )
 
 
@@ -48,6 +56,17 @@ def build_documents_tab(
     staged_rev: dict[str, Any] = {"name": "", "type": "", "bytes": b""}
     reject_ctx: dict[str, Any] = {"item": None, "err": ""}
     versions_ctx: dict[str, Any] = {"detail": None}
+    preview_ctx: dict[str, Any] = {
+        "seq": 0,
+        "title": "",
+        "subtitle": "",
+        "loading": False,
+        "error": "",
+        "notice": "",
+        "kind": "",
+        "text": "",
+        "truncated": False,
+    }
 
     # --- Reject Revision Dialog (mandatory reason >= 3 chars) ---
     with (
@@ -113,6 +132,208 @@ def build_documents_tab(
             ).classes("px-4 rounded-lg text-white font-semibold").style(
                 "background-color: #8A3A32;"
             )
+
+    # --- Inline Document Preview Dialog (for Pending Approval Queue) ---
+    with (
+        ui.dialog() as preview_dialog,
+        ui.card()
+        .classes("p-5 gap-3 no-wrap glass-warm rounded-[16px]")
+        .style(
+            "width: min(92vw, 1100px); max-width: 92vw; "
+            "height: 86vh; max-height: 88vh; display: flex; flex-direction: column;"
+        ),
+    ):
+        preview_header = ui.row().classes(
+            "w-full items-start justify-between gap-3 no-wrap shrink-0"
+        )
+        preview_body = ui.column().classes(
+            "w-full flex-1 min-h-0 overflow-hidden items-stretch no-wrap"
+        )
+
+        def _render_preview_header() -> None:
+            preview_header.clear()
+            with preview_header:
+                with ui.column().classes("gap-0.5 min-w-0 flex-1"):
+                    ui.label(str(preview_ctx["title"] or "Document Preview")).classes(
+                        "text-base font-bold truncate"
+                    ).style("color: var(--espresso);")
+                    if preview_ctx["subtitle"]:
+                        ui.label(str(preview_ctx["subtitle"])).classes(
+                            "text-xs truncate"
+                        ).style("color: var(--sand);")
+                ui.button(icon="close", on_click=preview_dialog.close).props(
+                    "flat round dense"
+                ).style("color: var(--sand);").tooltip("Close preview")
+
+        def _render_preview_body() -> None:
+            preview_body.clear()
+            with preview_body:
+                if preview_ctx["loading"]:
+                    with ui.column().classes("w-full flex-1 items-center justify-center gap-2"):
+                        ui.spinner(size="lg", color="primary")
+                        ui.label("Loading preview...").classes("text-sm").style(
+                            "color: var(--sand);"
+                        )
+                    return
+
+                if preview_ctx["error"]:
+                    with ui.column().classes("w-full flex-1 items-center justify-center gap-2 p-6"):
+                        ui.icon("error_outline", size="lg").style("color: #8A3A32;")
+                        ui.label(str(preview_ctx["error"])).classes(
+                            "text-sm text-center max-w-md"
+                        ).style("color: var(--walnut);")
+                    return
+
+                if preview_ctx["notice"]:
+                    with ui.column().classes("w-full flex-1 items-center justify-center gap-2 p-6"):
+                        ui.icon("visibility_off", size="lg").style("color: var(--sand);")
+                        ui.label(str(preview_ctx["notice"])).classes(
+                            "text-sm text-center max-w-md"
+                        ).style("color: var(--walnut);")
+                    return
+
+                kind = str(preview_ctx["kind"])
+                if kind in {"pdf", "image"}:
+                    ui.element("div").classes(
+                        "rag-preview-host w-full flex-1 min-h-0 flex "
+                        "items-center justify-center overflow-auto rounded-lg p-2"
+                    ).style("background-color: var(--surface-subtle);")
+                    return
+
+                if kind in {"text", "docx"}:
+                    if preview_ctx["truncated"]:
+                        ui.label(
+                            "Showing the first part of a large file. Use Download to view the rest."
+                        ).classes("w-full text-xs rounded px-3 py-1.5 mb-2 shrink-0").style(
+                            "color: var(--color-pending-text); background-color: var(--color-pending-bg); "
+                            "border: 1px solid rgba(146, 64, 14, 0.25);"
+                        )
+                    text_classes = (
+                        "text-xs whitespace-pre-wrap leading-relaxed"
+                        if kind == "docx"
+                        else "text-xs font-mono whitespace-pre-wrap leading-relaxed"
+                    )
+                    with ui.column().classes(
+                        "w-full flex-1 min-h-0 overflow-y-auto rounded-lg p-4"
+                    ).style(
+                        "background-color: #FFFFFF; border: 1px solid var(--border-hairline);"
+                    ):
+                        ui.label(str(preview_ctx["text"]) or "(No readable text found.)").classes(
+                            text_classes
+                        ).style("color: var(--espresso);")
+
+        def _on_preview_hide() -> None:
+            preview_ctx["seq"] += 1
+            preview_ctx["loading"] = False
+            ui.run_javascript(_cleanup_blob_js(int(preview_ctx["seq"])))
+
+        preview_dialog.on("hide", _on_preview_hide)
+
+    async def open_pending_preview(item: dict[str, Any]) -> None:
+        ticket = int(preview_ctx["seq"]) + 1
+        preview_ctx["seq"] = ticket
+        filename = str(item.get("original_filename") or "document")
+        kind, norm_mime = _resolve_preview_kind(str(item.get("mime_type") or ""), filename)
+        preview_ctx.update(
+            {
+                "title": str(item.get("title") or filename),
+                "subtitle": (
+                    f"Rev {item.get('revision_number', 1)} · {filename} · "
+                    f"{format_file_size(item.get('file_size_bytes'))}"
+                ),
+                "loading": True,
+                "error": "",
+                "notice": "",
+                "kind": kind,
+                "text": "",
+                "truncated": False,
+            }
+        )
+        _render_preview_header()
+        _render_preview_body()
+        ui.run_javascript(_cleanup_blob_js(ticket))
+        preview_dialog.open()
+
+        if kind == "unsupported":
+            preview_ctx["loading"] = False
+            preview_ctx["notice"] = "Inline preview isn't supported for this format. Use Download."
+            _render_preview_body()
+            return
+
+        token = get_ui_token()
+        if not token:
+            preview_ctx["loading"] = False
+            preview_ctx["error"] = "Session expired. Please sign in again."
+            _render_preview_body()
+            return
+
+        doc_id = str(item["document_id"])
+        ver_id = str(item["version_id"])
+
+        if kind == "docx":
+            res = await api_request(
+                "GET",
+                f"/api/documents/{doc_id}/chunks/preview",
+                token=token,
+                params={"version_id": ver_id},
+            )
+            if int(preview_ctx["seq"]) != ticket:
+                return
+            if bounce_if_unauthorized(res):
+                preview_dialog.close()
+                return
+            if not res.ok or not isinstance(res.data, dict):
+                preview_ctx["loading"] = False
+                preview_ctx["error"] = res.detail or "Could not load document preview."
+                _render_preview_body()
+                return
+            chunks = res.data.get("chunks") or []
+            extracted = "\n\n".join(
+                str(c.get("content", "")).strip()
+                for c in chunks
+                if isinstance(c, dict) and str(c.get("content", "")).strip()
+            )
+            preview_ctx["text"] = extracted[:_MAX_TEXT_PREVIEW_CHARS]
+            preview_ctx["truncated"] = len(extracted) > _MAX_TEXT_PREVIEW_CHARS
+            preview_ctx["loading"] = False
+            _render_preview_body()
+            return
+
+        dl_res = await api_download_bytes(
+            f"/api/documents/{doc_id}/preview",
+            token=token,
+            params={"version_id": ver_id},
+        )
+        if int(preview_ctx["seq"]) != ticket:
+            return
+        if bounce_if_unauthorized(dl_res):
+            preview_dialog.close()
+            return
+        if not dl_res.ok:
+            preview_ctx["loading"] = False
+            preview_ctx["error"] = dl_res.detail or "Could not load file preview."
+            _render_preview_body()
+            return
+
+        raw_bytes: bytes = dl_res.data
+        if len(raw_bytes) > _MAX_PREVIEW_BYTES:
+            preview_ctx["loading"] = False
+            preview_ctx["notice"] = "This file is too large for inline preview. Use Download."
+            _render_preview_body()
+            return
+
+        if kind in {"pdf", "image"}:
+            preview_ctx["loading"] = False
+            _render_preview_body()
+            b64_data = base64.b64encode(raw_bytes).decode("ascii")
+            ui.run_javascript(_render_blob_js(ticket, kind, norm_mime, filename, b64_data))
+            return
+
+        decoded = raw_bytes.decode("utf-8", errors="replace")
+        preview_ctx["text"] = decoded[:_MAX_TEXT_PREVIEW_CHARS]
+        preview_ctx["truncated"] = len(decoded) > _MAX_TEXT_PREVIEW_CHARS
+        preview_ctx["loading"] = False
+        _render_preview_body()
 
     # --- Document Versions / Actions Dialog ---
     with (
@@ -219,24 +440,45 @@ def build_documents_tab(
                             ui.label(str(ver["change_notes"])).classes("text-[11px]").style(
                                 "color: var(--sand);"
                             )
-                    with ui.row().classes("gap-1.5 wrap"):
-                        ui.button("Download", icon="download", on_click=make_dl(ver)).props(
+                    def make_preview(ver: dict[str, Any]) -> Callable[[], Awaitable[None]]:
+                        async def _handler() -> None:
+                            await open_pending_preview(
+                            {
+                                "document_id": doc_id,
+                                "version_id": str(ver["id"]),
+                                "title": detail.get("title"),
+                                "revision_number": ver.get("revision_number"),
+                                "original_filename": ver.get("original_filename"),
+                                "mime_type": ver.get("mime_type"),
+                                "file_size_bytes": ver.get("file_size_bytes"),
+                            }
+                        )
+
+                        return _handler
+
+                with ui.row().classes("gap-1.5 wrap"):
+                    ui.button("Preview", icon="visibility", on_click=make_preview(ver)).props(
+                        "dense outline no-caps size=sm"
+                    ).classes("rounded-lg px-2.5").style(
+                        "color: var(--bronze); border-color: rgba(181, 116, 0, 0.42);"
+                    )
+                    ui.button("Download", icon="download", on_click=make_dl(ver)).props(
+                        "dense outline no-caps size=sm"
+                    ).classes("rounded-lg px-2.5").style(
+                        "color: var(--espresso); border-color: var(--border-hairline);"
+                    )
+                    if st == "approved":
+                        ui.button("Re-Index", icon="bolt", on_click=make_index(ver)).props(
                             "dense outline no-caps size=sm"
                         ).classes("rounded-lg px-2.5").style(
-                            "color: var(--espresso); border-color: rgba(44, 33, 25, 0.25);"
+                            "color: var(--bronze); border-color: rgba(181, 116, 0, 0.42);"
                         )
-                        if st == "approved":
-                            ui.button("Re-Index", icon="bolt", on_click=make_index(ver)).props(
-                                "dense outline no-caps size=sm"
-                            ).classes("rounded-lg px-2.5").style(
-                                "color: var(--bronze); border-color: rgba(154, 107, 67, 0.42);"
-                            )
-                        if st == "superseded":
-                            ui.button("Restore", icon="restore", on_click=make_restore(ver)).props(
-                                "dense outline no-caps size=sm"
-                            ).classes("rounded-lg px-2.5").style(
-                                "color: #8C5A2B; border-color: rgba(140, 90, 43, 0.42);"
-                            )
+                    if st == "superseded":
+                        ui.button("Restore", icon="restore", on_click=make_restore(ver)).props(
+                            "dense outline no-caps size=sm"
+                        ).classes("rounded-lg px-2.5").style(
+                            "color: var(--color-pending-text); border-color: rgba(146, 64, 14, 0.42);"
+                        )
 
             ui.separator().classes("my-3").style("background-color: var(--border-hairline);")
             ui.label("Upload New Revision (auto-approved & indexed)").classes(
@@ -338,7 +580,7 @@ def build_documents_tab(
             ui.button("Refresh", icon="refresh", on_click=refresh_docs).props(
                 "outline dense no-caps"
             ).classes("rounded-lg px-3").style(
-                "color: var(--espresso); border-color: rgba(44, 33, 25, 0.25);"
+                "color: var(--espresso); border-color: var(--border-hairline);"
             )
 
         def make_approve_pending(item: dict[str, Any]) -> Callable[[], Awaitable[None]]:
@@ -375,6 +617,12 @@ def build_documents_tab(
                 reject_reason_in.value = ""
                 render_reject_err.refresh()
                 reject_dialog.open()
+
+            return _handler
+
+        def make_preview_pending(item: dict[str, Any]) -> Callable[[], Awaitable[None]]:
+            async def _handler() -> None:
+                await open_pending_preview(item)
 
             return _handler
 
@@ -425,19 +673,38 @@ def build_documents_tab(
                                 "color: var(--sand);"
                             )
                     with ui.row().classes("gap-2 no-wrap"):
-                        ui.button("Download", icon="download", on_click=make_dl_pending(item)).props(
-                            "dense outline no-caps size=sm"
-                        ).classes("rounded-lg px-2.5").style(
+                        ui.button(
+                            "Preview",
+                            icon="visibility",
+                            on_click=make_preview_pending(item),
+                        ).props("dense outline no-caps size=sm").classes(
+                            "rounded-lg px-2.5"
+                        ).style(
+                            "color: var(--bronze); border-color: rgba(154, 107, 67, 0.42);"
+                        )
+                        ui.button(
+                            "Download",
+                            icon="download",
+                            on_click=make_dl_pending(item),
+                        ).props("dense outline no-caps size=sm").classes(
+                            "rounded-lg px-2.5"
+                        ).style(
                             "color: var(--espresso); border-color: rgba(44, 33, 25, 0.25);"
                         )
-                        ui.button("Approve", icon="check", on_click=make_approve_pending(item)).props(
-                            "dense unelevated no-caps size=sm"
-                        ).classes("rounded-lg px-3 text-white font-semibold").style(
-                            "background-color: #3F5E45;"
-                        )
-                        ui.button("Reject", icon="close", on_click=make_open_reject(item)).props(
-                            "dense outline no-caps size=sm"
-                        ).classes("rounded-lg px-2.5").style(
+                        ui.button(
+                            "Approve",
+                            icon="check",
+                            on_click=make_approve_pending(item),
+                        ).props("dense unelevated no-caps size=sm").classes(
+                            "rounded-lg px-3 text-white font-semibold"
+                        ).style("background-color: #3F5E45;")
+                        ui.button(
+                            "Reject",
+                            icon="close",
+                            on_click=make_open_reject(item),
+                        ).props("dense outline no-caps size=sm").classes(
+                            "rounded-lg px-2.5"
+                        ).style(
                             "color: #8A3A32; border-color: rgba(138, 58, 50, 0.35);"
                         )
 
@@ -467,9 +734,12 @@ def build_documents_tab(
                 .classes("w-40")
             )
             up_scope = (
-                ui.input(label="Scope Key (optional)", placeholder="e.g. project:press-x200")
+                ui.input(
+                    label="Scope Key (optional)",
+                    placeholder="e.g. policy:company_wide or project:press-x200",
+                )
                 .props("outlined dense bg-color=white")
-                .classes("w-52 rag-mono")
+                .classes("w-64 rag-mono")
             )
         up_notes = (
             ui.input(label="Change Notes (optional)")
@@ -660,8 +930,8 @@ def build_documents_tab(
                         ui.label(str(doc.get("doc_type", ""))).classes(
                             "text-[10px] font-semibold px-2 py-0.5 rounded-full rag-mono"
                         ).style(
-                            "background-color: #F5ECE3; color: #9A6B43; "
-                            "border: 1px solid rgba(154, 107, 67, 0.25);"
+                            "background-color: var(--bronze-soft); color: var(--bronze); "
+                            "border: 1px solid rgba(181, 116, 0, 0.25);"
                         )
                     with ui.row().classes("w-24 justify-center"):
                         ui.label(st).classes("rag-status-pill").style(_status_pill_style(st))
@@ -722,8 +992,8 @@ def build_feedback_tab(
         def render_review_err() -> None:
             if review_ctx["err"]:
                 ui.label(review_ctx["err"]).classes("text-xs rounded-lg p-2 w-full").style(
-                    "color: #8A3A32; background-color: #F9ECEA; "
-                    "border: 1px solid rgba(138, 58, 50, 0.28);"
+                    "color: var(--color-denied-text); background-color: var(--color-denied-bg); "
+                    "border: 1px solid rgba(153, 27, 27, 0.28);"
                 )
 
         render_review_err()
@@ -772,9 +1042,13 @@ def build_feedback_tab(
 
     with ui.card().classes("w-full p-5 rag-card"):
         with ui.row().classes("w-full items-center justify-between mb-3 wrap"):
-            ui.label("Feedback Moderation Queue").classes("text-base font-bold").style(
-                "color: var(--espresso);"
-            )
+            with ui.column().classes("gap-0.5"):
+                ui.label("Feedback Moderation Queue").classes("text-base font-bold").style(
+                    "color: var(--espresso);"
+                )
+                ui.label(
+                    "Pending feedback is automatically discarded after 30 days if not reviewed."
+                ).classes("text-xs").style("color: var(--sand);")
             with ui.row().classes("items-center gap-3 wrap"):
 
                 def on_fb_status(e: Any) -> None:
@@ -825,8 +1099,8 @@ def build_feedback_tab(
                 ui.label(f"Total: {st.get('total', 0)}").classes(
                     "rag-status-pill rag-tabular"
                 ).style(
-                    "background-color: #F5ECE3; color: #2C2119; "
-                    "border: 1px solid rgba(44, 33, 25, 0.18);"
+                    "background-color: #F5ECE3; color: var(--espresso); "
+                    "border: 1px solid var(--border-hairline);"
                 )
                 ui.label(f"Pending: {st.get('pending', 0)}").classes(
                     "rag-status-pill rag-tabular"
@@ -917,7 +1191,7 @@ def build_feedback_tab(
                                     on_click=make_open_review(item, "approved"),
                                 ).props("dense unelevated no-caps size=sm").classes(
                                     "rounded-lg px-2.5 text-white font-semibold"
-                                ).style("background-color: #3F5E45;")
+                                ).style("background-color: var(--color-approved-text);")
                                 ui.button(
                                     "Deny",
                                     icon="close",
@@ -947,7 +1221,7 @@ def build_feedback_tab(
 
 
 def build_byok_tab(state: dict[str, Any]) -> None:
-    """Render masked BYOK Claude API key status, update/rotate form, and clear action."""
+    """Render masked Claude API key status, update/rotate form, and clear action."""
     with (
         ui.dialog() as clear_dialog,
         ui.card().classes("w-full max-w-sm p-6 gap-2 glass-warm rounded-[16px]"),
@@ -983,9 +1257,13 @@ def build_byok_tab(state: dict[str, Any]) -> None:
             )
 
     with ui.card().classes("w-full max-w-2xl p-6 rag-card"):
-        ui.label("Organization BYOK Claude API Key").classes("text-lg font-bold").style(
+        ui.label("Organization Claude API Key").classes("text-lg font-bold").style(
             "color: var(--espresso);"
         )
+        ui.label(
+            "Keys are encrypted with Fernet at rest and masked in every response. Plaintext keys "
+            "are never stored in logs or audit records."
+        ).classes("text-xs mb-4").style("color: var(--sand);")
 
         @ui.refreshable
         def render_byok_status() -> None:

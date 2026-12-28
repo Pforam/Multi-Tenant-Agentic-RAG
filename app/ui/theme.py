@@ -8,54 +8,54 @@ _THEME_CSS = """
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root {
   --header-height: 60px;
 
-  /* Warm Architectural Brown Palette */
-  --bg-app: #FAF7F2;
+  /* Cool Alabaster & Deep Citrine Ochre Architectural Palette */
+  --bg-app: #F5F5F4;
   --surface-solid: #FFFFFF;
-  --surface-subtle: #F3ECE1;
-  --border-hairline: rgba(208, 194, 175, 0.55);
-  --espresso: #2C2119;
-  --walnut: #4A3B31;
-  --sand: #857567;
-  --bronze: #9A6B43;
-  --bronze-soft: #F5ECE3;
+  --surface-subtle: #EAEAE7;
+  --border-hairline: rgba(120, 113, 108, 0.24);
+  --espresso: #1C1917;
+  --walnut: #44403C;
+  --sand: #78716C;
+  --bronze: #B57400;
+  --bronze-soft: #FBF3E0;
 
   /* Legacy variable aliases so existing pages keep working smoothly */
-  --color-navy: #2C2119;
-  --color-sidebar-card: #362920;
-  --color-sidebar-hover: #3F3025;
-  --color-purple: #2C2119;
-  --color-purple-dark: #1F1711;
-  --color-page-bg: #FAF7F2;
+  --color-navy: #1C1917;
+  --color-sidebar-card: #292524;
+  --color-sidebar-hover: #292524;
+  --color-purple: #B57400;
+  --color-purple-dark: #8F5B00;
+  --color-page-bg: #F5F5F4;
   --color-card-bg: #FFFFFF;
-  --color-selected-bg: #F5ECE3;
-  --color-border: rgba(208, 194, 175, 0.6);
-  --color-text-primary: #2C2119;
-  --color-text-secondary: #857567;
+  --color-selected-bg: #FBF3E0;
+  --color-border: rgba(120, 113, 108, 0.28);
+  --color-text-primary: #1C1917;
+  --color-text-secondary: #78716C;
   --color-white: #FFFFFF;
 
   /* Muted Semantic Status Pills */
-  --color-pending-bg: #FBF2E6;
-  --color-pending-text: #8C5A2B;
-  --color-approved-bg: #EDF3EE;
-  --color-approved-text: #3F5E45;
-  --color-denied-bg: #F9ECEA;
-  --color-denied-text: #8A3A32;
-  --color-info-bg: #F5ECE3;
-  --color-info-text: #9A6B43;
+  --color-pending-bg: #FEF3C7;
+  --color-pending-text: #92400E;
+  --color-approved-bg: #ECFDF5;
+  --color-approved-text: #166534;
+  --color-denied-bg: #FEF2F2;
+  --color-denied-text: #991B1B;
+  --color-info-bg: #FBF3E0;
+  --color-info-text: #8F5B00;
 
-  --shadow-card: 0 1px 3px rgba(44, 33, 25, 0.04);
-  --shadow-float: 0 8px 30px rgba(44, 33, 25, 0.08);
+  --shadow-card: 0 1px 3px rgba(28, 25, 23, 0.05);
+  --shadow-float: 0 8px 30px rgba(28, 25, 23, 0.09);
 }
 
 body {
   background-color: var(--bg-app) !important;
-  background-image:
-    radial-gradient(at 0% 0%, rgba(154, 107, 67, 0.07) 0px, transparent 48%),
-    radial-gradient(at 100% 100%, rgba(208, 194, 175, 0.14) 0px, transparent 45%);
+  background-image: radial-gradient(rgba(120, 113, 108, 0.22) 1px, transparent 1px);
+  background-size: 20px 20px;
   background-attachment: fixed;
   color: var(--walnut);
   font-family: 'Plus Jakarta Sans', 'Inter', Arial, sans-serif;
@@ -71,6 +71,29 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.rag-serif {
+  font-family: 'Newsreader', Georgia, serif !important;
+  letter-spacing: -0.02em;
+}
+
+.rag-graph-grid {
+  background-color: #FFFFFF;
+  background-image:
+    linear-gradient(to right, rgba(120, 113, 108, 0.12) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(120, 113, 108, 0.12) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.rag-active-badge {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.22);
+  color: #FFFFFF;
+}
+
 /* Solid card for tables, forms, and dense reading */
 .rag-card {
   background-color: var(--surface-solid);
@@ -81,23 +104,23 @@ body {
 
 /* Frosted glass strictly for floating bars, drawers, modals, and auth panels */
 .glass-warm {
-  background: rgba(255, 252, 247, 0.72) !important;
+  background: rgba(255, 255, 255, 0.78) !important;
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(208, 194, 175, 0.55);
+  border: 1px solid rgba(120, 113, 108, 0.24);
   box-shadow: var(--shadow-float);
 }
 
 .glass-espresso {
-  background: rgba(44, 33, 25, 0.86) !important;
+  background: rgba(28, 25, 23, 0.88) !important;
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
-  border: 1px solid rgba(154, 107, 67, 0.25);
-  color: #FAF7F2;
+  border: 1px solid rgba(181, 116, 0, 0.30);
+  color: #F5F5F4;
 }
 
 .rag-top-header {
-  background: rgba(255, 252, 247, 0.76) !important;
+  background: rgba(245, 245, 244, 0.82) !important;
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border-bottom: 1px solid var(--border-hairline);
@@ -114,7 +137,7 @@ body {
   justify-content: flex-start !important;
   border-radius: 8px;
   padding: 10px 14px;
-  color: #E8DFD3 !important;
+  color: #E7E5E4 !important;
   background-color: transparent !important;
   font-weight: 500;
   font-size: 14px;
@@ -123,7 +146,7 @@ body {
 
 .rag-nav-btn:hover {
   background-color: var(--color-sidebar-hover) !important;
-  color: #FAF7F2 !important;
+  color: #FFFFFF !important;
 }
 
 .rag-nav-btn-active {
@@ -237,7 +260,7 @@ body {
   background-color: var(--espresso) !important;
 }
 
-/* Smooth focus rings in muted bronze */
+/* Smooth focus rings in deep citrine ochre */
 .q-field--outlined.q-field--focused .q-field__control:after {
   border-color: var(--bronze) !important;
   border-width: 1.5px !important;
@@ -247,14 +270,14 @@ body {
 
 
 def apply_page_theme() -> None:
-    """Apply consistent warm architectural palette, fonts, and glass utility classes."""
+    """Apply consistent Cool Alabaster & Deep Citrine Ochre palette, fonts, and glass classes."""
     ui.colors(
-        primary="#2C2119",
-        secondary="#9A6B43",
-        accent="#9A6B43",
-        positive="#3F5E45",
-        negative="#8A3A32",
-        warning="#8C5A2B",
+        primary="#1C1917",
+        secondary="#B57400",
+        accent="#B57400",
+        positive="#166534",
+        negative="#991B1B",
+        warning="#92400E",
     )
     ui.add_head_html(_THEME_CSS)
 
@@ -265,16 +288,16 @@ def _role_badge_style(session: dict[str, Any]) -> tuple[str, str]:
     if role_type == "super_admin":
         return (
             "PLATFORM ADMIN",
-            "background-color: #F5ECE3; color: #9A6B43; border: 1px solid rgba(154,107,67,0.35);",
+            "background-color: #FBF3E0; color: #8F5B00; border: 1px solid rgba(181,116,0,0.35);",
         )
     if role_type == "content_admin":
         return (
             "Content Admin",
-            "background-color: #FBF2E6; color: #8C5A2B; border: 1px solid rgba(140,90,43,0.25);",
+            "background-color: #FEF3C7; color: #92400E; border: 1px solid rgba(146,64,14,0.25);",
         )
     return (
         str(session.get("role_tier", "staff")).title(),
-        "background-color: #EDF3EE; color: #3F5E45; border: 1px solid rgba(63,94,69,0.22);",
+        "background-color: #ECFDF5; color: #166534; border: 1px solid rgba(22,101,52,0.22);",
     )
 
 
@@ -284,7 +307,7 @@ def render_top_bar(
     *,
     show_user_controls: bool = True,
 ) -> None:
-    """Render the frosted glass authenticated header with Espresso/Bronze role styling."""
+    """Render the frosted glass authenticated header with Stone/Citrine role styling."""
     role_type = str(session.get("role_type", "employee"))
     badge_label, badge_style = _role_badge_style(session)
     full_name = str(session.get("full_name", ""))
@@ -351,7 +374,7 @@ def render_top_bar(
                     on_click=logout_and_redirect,
                 ).props("outline dense no-caps").classes(
                     "text-xs rounded-lg px-2.5"
-                ).style("color: var(--espresso); border-color: rgba(44, 33, 25, 0.25);")
+                ).style("color: var(--espresso); border-color: rgba(28, 25, 23, 0.25);")
 
 
 def render_kpi_card(
@@ -360,7 +383,7 @@ def render_kpi_card(
     icon_name: str,
     icon_color_class: str = "",
 ) -> None:
-    """Render a compact architectural metric card with tabular Espresso numerals."""
+    """Render a compact architectural metric card with tabular Stone numerals."""
     with (
         ui.card().classes("flex-1 min-w-[180px] p-4 rag-card"),
         ui.row().classes("w-full items-center justify-between no-wrap"),

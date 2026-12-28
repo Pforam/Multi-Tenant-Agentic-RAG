@@ -134,6 +134,24 @@ def build_chat_panel(
                 chat_scroll.clear()
                 turns: list[dict[str, Any]] = opts["turns"]
                 if not turns:
+                    first_name = str(session.get("full_name") or "there").split()[0]
+                    hour = datetime.now().hour
+                    greeting = (
+                        "Good morning"
+                        if hour < 12
+                        else ("Good afternoon" if hour < 17 else "Good evening")
+                    )
+                    dept = str(session.get("department_name") or "workspace")
+
+                    with chat_scroll, ui.column().classes(
+                        "w-full flex-1 items-center justify-center gap-4 py-10"
+                    ):
+                        ui.label(f"{greeting}, {first_name}").classes(
+                            "text-4xl font-normal rag-serif text-center"
+                        ).style("color: var(--espresso);")
+                        ui.label(
+                            f"Ask anything about {dept} SOPs, protocols, or policies."
+                        ).classes("text-sm text-center").style("color: var(--sand);")
                     return
 
                 with chat_scroll:
@@ -295,10 +313,10 @@ def build_chat_panel(
                                 spinner.visible = False
 
                         ask_btn = (
-                            ui.button("Ask", icon="search", on_click=handle_ask)
+                            ui.button("Ask", icon="arrow_upward", on_click=handle_ask)
                             .props("unelevated no-caps")
-                            .classes("px-5 rounded-lg text-white font-semibold")
-                            .style("background-color: var(--color-purple); height: 38px;")
+                            .classes("px-4 rounded-lg text-white font-semibold")
+                            .style("background-color: var(--bronze); height: 36px;")
                         )
                         q_input.on("keydown.ctrl.enter", handle_ask)
                         q_input.on("keydown.meta.enter", handle_ask)
@@ -324,6 +342,43 @@ def build_chat_panel(
                 ).style(
                     "background-color: var(--color-selected-bg); color: var(--color-purple);"
                 )
+            fb_tabs = ui.row().classes("w-full items-center gap-1.5 shrink-0 wrap")
+
+            def render_feedback_tabs() -> None:
+                fb_tabs.clear()
+                st = state.get("feedback_stats") or {}
+                tabs = [
+                    ("", "All", None, "", ""),
+                    ("pending", "Pending", st.get("pending", 0), "var(--color-pending-bg)", "var(--color-pending-text)"),
+                    ("approved", "Approved", st.get("approved", 0), "var(--color-approved-bg)", "var(--color-approved-text)"),
+                    ("denied", "Denied", st.get("denied", 0), "var(--color-denied-bg)", "var(--color-denied-text)"),
+                ]
+                with fb_tabs:
+                    for key, label, count, bg, fg in tabs:
+                        active = fb_filters["status"] == key
+                        btn_style = (
+                            "color: var(--espresso); border-bottom: 2px solid var(--bronze);"
+                            if active
+                            else "color: var(--sand); border-bottom: 2px solid transparent;"
+                        )
+                        if key:
+                            pill_style = f"background-color: {bg}; color: {fg}; {btn_style}"
+                            text = f"{label}  {count}"
+                        else:
+                            pill_style = btn_style
+                            text = label
+                        ui.button(
+                            text,
+                            on_click=lambda _, k=key: (
+                                fb_filters.__setitem__("status", k),
+                                render_feedback_tabs(),
+                                render_feedback_list(),
+                            ),
+                        ).props("flat dense no-caps").classes(
+                            "text-xs font-semibold px-2 py-0.5 rounded-md"
+                        ).style(pill_style)
+
+            render_feedback_tabs()
 
             ui.separator().classes("shrink-0").style("background-color: var(--color-border);")
 
@@ -509,6 +564,7 @@ def build_chat_panel(
             render_feedback_counts()
 
     def refresh_rail() -> None:
+        render_feedback_tabs()
         render_feedback_controls()
         render_feedback_list()
         render_feedback_counts()

@@ -1,6 +1,7 @@
+import asyncio
 import logging
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 import redis.asyncio as aioredis
 from fastapi import FastAPI, HTTPException, Request, status
@@ -17,6 +18,7 @@ from app.api.platform import router as platform_router
 from app.config import get_settings
 from app.database.session import create_engine_and_sessionmaker
 from app.logging_config import configure_logging
+from app.services.feedback_service import purge_expired_pending_feedback
 from app.ui.api_client import configure_api_client
 from app.ui.pages.content_admin import register_content_admin_page
 from app.ui.pages.login import register_login_page
@@ -26,6 +28,24 @@ from app.ui.pages.workspace import register_workspace_page
 settings = get_settings()
 configure_logging(settings.log_level)
 logger = logging.getLogger(__name__)
+
+_CLEANUP_INTERVAL_SECONDS = 24 * 60 * 60  # once every 24 hours
+
+
+async def _feedback_cleanup_loop(session_factory) -> None:
+    """Periodically purge pending feedback rows past their 30-day expiry."""
+    while True:
+        try:
+            async with session_factory() as db:
+                deleted = await purge_expired_pending_feedback(db)
+                await db.commit()
+                if deleted:
+                    logger.info("Purged %d expired pending feedback row(s).", deleted)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Expired feedback cleanup failed.")
+        await asyncio.sleep(_CLEANUP_INTERVAL_SECONDS)
 
 
 @asynccontextmanager
@@ -40,9 +60,14 @@ async def lifespan(fastapi_app: FastAPI) -> AsyncGenerator[None]:
     fastapi_app.state.redis_client = redis_client
     logger.info("Connected to PostgreSQL, Redis, and storage root %s.", settings.storage_root)
 
+    cleanup_task = asyncio.create_task(_feedback_cleanup_loop(session_factory))
+
     try:
         yield
     finally:
+        cleanup_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await cleanup_task
         await redis_client.aclose()
         await engine.dispose()
         logger.info("Closed PostgreSQL and Redis connection pools.")

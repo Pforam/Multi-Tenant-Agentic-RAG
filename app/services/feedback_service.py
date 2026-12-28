@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, insert, or_, select, text
+from sqlalchemy import delete, func, insert, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -26,6 +26,7 @@ from app.schemas.feedback import (
 )
 
 GENESIS_AUDIT_HASH = "0" * 64
+DEFAULT_FEEDBACK_EXPIRY_DAYS = 30
 
 
 async def _append_feedback_audit_log(
@@ -254,7 +255,7 @@ async def submit_feedback(
         feedback_type=payload.feedback_type,
         content=clean_content,
         status="pending",
-        expires_at=now + timedelta(days=payload.expires_in_days),
+        expires_at=now + timedelta(days=DEFAULT_FEEDBACK_EXPIRY_DAYS),
     )
     db.add(fb)
     await db.flush()
@@ -453,3 +454,20 @@ async def delete_feedback(
         details=details,
     )
     await db.flush()
+
+async def purge_expired_pending_feedback(
+    db: AsyncSession,
+    *,
+    tenant_id: uuid.UUID | None = None,
+) -> int:
+    """Physically delete pending feedback rows past their 30-day expiry."""
+    now = datetime.now(UTC)
+    stmt = delete(Feedback).where(
+        Feedback.status == "pending",
+        Feedback.expires_at <= now,
+    )
+    if tenant_id is not None:
+        stmt = stmt.where(Feedback.tenant_id == tenant_id)
+    result = await db.execute(stmt)
+    await db.flush()
+    return int(result.rowcount or 0)

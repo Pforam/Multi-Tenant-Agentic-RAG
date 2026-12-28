@@ -59,6 +59,7 @@ ALLOWED_DOC_TYPES: set[str] = {
     "policy",
     "other",
 }
+COMPANY_WIDE_SCOPE_KEY = "policy:company_wide"
 _SCOPE_KEY_RE = re.compile(r"^[a-z0-9:_-]{3,120}$")
 _LEXICAL_TOKEN_RE = re.compile(r"[a-z0-9]+")
 _LEXICAL_STOP_WORDS = frozenset(
@@ -1076,7 +1077,6 @@ async def preview_document_chunks(
     doc, dept, version = await _fetch_doc_version_for_read(db, session, document_id, version_id)
 
     file_path = resolve_storage_path(version.storage_rel_path, storage_root=storage_root)
-    ...
     if not file_path.is_file():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -1249,6 +1249,8 @@ def _is_chunk_searchable(
     if session.role_type == "content_admin":
         return True
     if doc.department_id == session.department_id:
+        return True
+    if doc.scope_key == COMPANY_WIDE_SCOPE_KEY:
         return True
     for grant in session.cross_department_grants:
         if grant.target_department_id != doc.department_id:

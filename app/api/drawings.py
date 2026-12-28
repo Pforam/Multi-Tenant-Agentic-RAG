@@ -3,7 +3,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Response, status
 
-from app.auth.rbac import CurrentSession, ScopedDbSession, forbid_super_admin
+from app.auth.rbac import (
+    CurrentSession,
+    ScopedDbSession,
+    forbid_super_admin,
+    require_permission,
+)
+from app.auth.session_store import AuthSessionData
 from app.schemas.drawings import (
     AnnotationStatus,
     DrawingAnnotationCreateRequest,
@@ -20,6 +26,9 @@ router = APIRouter(
     tags=["Drawings & Annotations"],
     dependencies=[Depends(forbid_super_admin)],
 )
+
+# Reuse documents:upload so read-only roles cannot mutate pins via direct API calls.
+AnnotateSession = Annotated[AuthSessionData, Depends(require_permission("documents:upload"))]
 
 
 @router.get("/assets", response_model=list[DrawingAssetResponse])
@@ -92,7 +101,7 @@ async def get_version_annotations(
 async def post_create_annotation(
     version_id: uuid.UUID,
     payload: DrawingAnnotationCreateRequest,
-    session: CurrentSession,
+    session: AnnotateSession,
     db: ScopedDbSession,
 ) -> DrawingAnnotationResponse:
     """Attach a non-destructive JSONB annotation overlay to an authorized document version."""
@@ -128,7 +137,7 @@ async def get_annotation_by_id(
 async def patch_update_annotation(
     annotation_id: uuid.UUID,
     payload: DrawingAnnotationUpdateRequest,
-    session: CurrentSession,
+    session: AnnotateSession,
     db: ScopedDbSession,
 ) -> DrawingAnnotationResponse:
     """Update an annotation (allowed strictly for the creator or a Content Admin)."""
@@ -146,7 +155,7 @@ async def patch_update_annotation(
 )
 async def delete_annotation(
     annotation_id: uuid.UUID,
-    session: CurrentSession,
+    session: AnnotateSession,
     db: ScopedDbSession,
 ) -> None:
     """Delete an annotation (allowed strictly for the creator or a Content Admin)."""
@@ -164,7 +173,7 @@ async def delete_annotation(
 async def post_suggest_drawing_notes(
     version_id: uuid.UUID,
     payload: DrawingSuggestNotesRequest,
-    session: CurrentSession,
+    session: AnnotateSession,
     db: ScopedDbSession,
 ) -> DrawingSuggestNotesResponse:
     """Use the tenant's BYOK Claude key to suggest preview-only callout notes for a drawing."""

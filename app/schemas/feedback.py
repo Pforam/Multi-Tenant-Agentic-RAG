@@ -24,7 +24,6 @@ class FeedbackCreateRequest(BaseModel):
     feedback_type: FeedbackType = "field_observation"
     document_id: uuid.UUID | None = None
     department_id: uuid.UUID | None = None
-    expires_in_days: int = Field(default=30, ge=1, le=365)
 
 
 class FeedbackReviewRequest(BaseModel):

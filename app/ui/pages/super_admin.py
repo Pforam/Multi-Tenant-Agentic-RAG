@@ -158,11 +158,11 @@ def register_super_admin_page() -> None:
                 with ui.row().classes(
                     "w-full p-3 rounded-lg items-start gap-2 no-wrap"
                 ).style(
-                    "background-color: #FBF2E6; border: 1px solid rgba(140, 90, 43, 0.28); "
-                    "color: #8C5A2B;"
+                    "background-color: var(--color-pending-bg); border: 1px solid rgba(146, 64, 14, 0.28); "
+                    "color: var(--color-pending-text);"
                 ):
                     ui.icon("warning_amber", size="xs").classes("mt-0.5 shrink-0").style(
-                        "color: #8C5A2B;"
+                        "color: var(--color-pending-text);"
                     )
                     ui.label(
                         "Copy this one-time code now. It is stored hashed on the server "
@@ -188,7 +188,7 @@ def register_super_admin_page() -> None:
                 ):
                     ui.label(code_ctx["activation_code"]).classes(
                         "text-xl rag-mono font-bold tracking-widest select-all"
-                    ).style("color: #F5ECE3;")
+                    ).style("color: var(--bronze-soft);")
 
                     async def copy_code_only() -> None:
                         copied = await ui.run_javascript(
@@ -206,7 +206,7 @@ def register_super_admin_page() -> None:
                     ui.button("Copy Code", icon="content_copy", on_click=copy_code_only).props(
                         "outline dense no-caps"
                     ).classes("rounded-lg px-2.5 text-xs").style(
-                        "color: #FAF7F2; border-color: rgba(245, 236, 227, 0.35);"
+                        "color: #F5F5F4; border-color: rgba(245, 236, 227, 0.35);"
                     )
 
                 async def copy_handoff_message() -> None:
@@ -231,7 +231,7 @@ def register_super_admin_page() -> None:
                         icon="mark_email_read",
                         on_click=copy_handoff_message,
                     ).props("outline dense no-caps").classes("rounded-lg px-3").style(
-                        "color: var(--bronze); border-color: rgba(154, 107, 67, 0.45);"
+                        "color: var(--bronze); border-color: rgba(181, 116, 0, 0.45);"
                     )
                     ui.button("Done", icon="check", on_click=code_dialog.close).props(
                         "unelevated no-caps"
@@ -313,8 +313,8 @@ def register_super_admin_page() -> None:
                     ui.label(create_error["text"]).classes(
                         "text-xs rounded-lg p-2.5 w-full"
                     ).style(
-                        "color: #8A3A32; background-color: #F9ECEA; "
-                        "border: 1px solid rgba(138, 58, 50, 0.28);"
+                        "color: var(--color-denied-text); background-color: var(--color-denied-bg); "
+                        "border: 1px solid rgba(153, 27, 27, 0.28);"
                     )
 
             render_create_error()
@@ -731,7 +731,7 @@ def register_super_admin_page() -> None:
                             .classes("px-3 rounded-lg")
                             .style(
                                 "color: var(--espresso); "
-                                "border-color: rgba(44, 33, 25, 0.25);"
+                                "border-color: var(--border-hairline);"
                             )
                         )
                         ui.button(
@@ -800,11 +800,11 @@ def register_super_admin_page() -> None:
                         for row in filtered:
                             is_active = bool(row.get("is_active"))
                             pill_style = (
-                                "background-color: #EDF3EE; color: #3F5E45; "
-                                "border: 1px solid rgba(63, 94, 69, 0.22);"
+                                "background-color: var(--color-approved-bg); color: #3F5E45; "
+                                "border: 1px solid rgba(22, 101, 52, 0.22);"
                                 if is_active
-                                else "background-color: #F3ECE1; color: #857567; "
-                                "border: 1px solid rgba(133, 117, 103, 0.22);"
+                                else "background-color: var(--surface-subtle); color: var(--sand); "
+                                "border: 1px solid rgba(120, 113, 108, 0.22);"
                             )
                             toggle_style = (
                                 "color: #8A3A32; border-color: rgba(138, 58, 50, 0.35);"

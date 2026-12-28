@@ -124,7 +124,7 @@ def register_content_admin_page() -> None:
             state["audit_logs"] = logs_res.data
 
         apply_page_theme()
-        render_top_bar(session, "Content Admin Studio · Org, Knowledge, Feedback & BYOK")
+        render_top_bar(session, "Content Admin Studio · Org, Knowledge, Feedback & API Key")
 
         with ui.column().classes("w-full max-w-7xl mx-auto p-6 gap-5"):
 
@@ -154,7 +154,7 @@ def register_content_admin_page() -> None:
                 tab_emps = ui.tab("Employees", icon="groups").props("no-caps")
                 tab_docs = ui.tab("Documents & Revisions", icon="folder_open").props("no-caps")
                 tab_fb = ui.tab("Feedback", icon="rate_review").props("no-caps")
-                tab_byok = ui.tab("BYOK API Key", icon="key").props("no-caps")
+                tab_byok = ui.tab("API Key", icon="key").props("no-caps")
 
             with ui.tab_panels(tabs, value=tab_depts).classes("w-full bg-transparent"):
                 with ui.tab_panel(tab_depts).classes("p-0 gap-4"):

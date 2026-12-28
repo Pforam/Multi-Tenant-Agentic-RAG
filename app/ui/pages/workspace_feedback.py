@@ -32,6 +32,9 @@ def build_feedback_panel(
                 "Notes start as Pending and are reviewed by your Content Admin. "
                 "Pick either a readable document or a department."
             ).classes("text-xs").style("color: var(--color-text-secondary);")
+            ui.label(
+                "Note: Pending feedback is automatically discarded after 30 days if not reviewed."
+            ).classes("text-xs").style("color: var(--sand);")
 
         with ui.row().classes("w-full gap-3 wrap items-center"):
             fb_type = (
@@ -65,11 +68,6 @@ def build_feedback_panel(
                 .props("outlined dense")
                 .classes("w-64")
             )
-            fb_ttl = (
-                ui.number(label="Expires (days)", value=30, min=1, max=365)
-                .props("outlined dense")
-                .classes("w-32")
-            )
 
         fb_content = (
             ui.textarea(placeholder="Observation / Correction Details (min 3 characters)")
@@ -85,7 +83,6 @@ def build_feedback_panel(
             payload: dict[str, Any] = {
                 "content": text,
                 "feedback_type": str(fb_type.value or "field_observation"),
-                "expires_in_days": int(fb_ttl.value or 30),
             }
             if fb_doc.value:
                 payload["document_id"] = str(fb_doc.value)

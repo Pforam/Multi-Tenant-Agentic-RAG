@@ -227,27 +227,27 @@ def register_workspace_page() -> None:
             if callable(refresh_rail):
                 refresh_rail()
 
-        dept_subtitle = str(
-            session.get("department_name") or "Cross-Department / Executive Scope"
-        )
         tenant_name = str(session.get("tenant_name") or session.get("tenant_code") or "Workspace")
         full_name = str(session.get("full_name") or session.get("employee_code") or "User")
-        profile_secondary = str(session.get("email") or session.get("employee_code") or "")
+        initials = "".join(p[0] for p in full_name.split()[:2]).upper() or "U"
+        profile_secondary = str(session.get("employee_code") or session.get("email") or "")
+        if session.get("department_name"):
+            profile_secondary = f"{profile_secondary} · {session['department_name']}"
 
         apply_page_theme()
         ui.query("body").classes("rag-workspace-locked")
         render_top_bar(
             session,
-            f"Workspace · {dept_subtitle}",
+            f"Workspace",
             show_user_controls=False,
         )
 
-# Left Espresso Sidebar
+        # Left Carbon Sidebar
         with (
             ui.left_drawer(value=True, fixed=True, bordered=False)
             .props("width=268 breakpoint=1024")
             .classes("p-0")
-            .style("background-color: var(--espresso); color: #FAF7F2;"),
+            .style("background-color: var(--espresso); color: #F5F5F4;"),
             ui.column()
             .classes("w-full justify-between p-4 gap-4 no-wrap")
             .style("min-height: 100%; background-color: var(--espresso);"),
@@ -257,15 +257,15 @@ def register_workspace_page() -> None:
                     ui.card()
                     .classes("w-full p-4 shadow-none rounded-xl")
                     .style(
-                        "background-color: rgba(250, 247, 242, 0.06); "
-                        "border: 1px solid rgba(250, 247, 242, 0.12);"
+                        "background-color: rgba(245, 245, 244, 0.06); "
+                        "border: 1px solid rgba(245, 245, 244, 0.12);"
                     )
                 ):
                     ui.label("Agentic RAG").classes("text-base font-bold leading-tight").style(
-                        "color: #FAF7F2;"
+                        "color: #F5F5F4;"
                     )
                     ui.label(tenant_name).classes("text-xs mt-0.5").style(
-                        "color: rgba(250, 247, 242, 0.68);"
+                        "color: rgba(245, 245, 244, 0.68);"
                     )
 
                 with ui.column().classes("w-full gap-1.5 no-wrap"):
@@ -297,33 +297,40 @@ def register_workspace_page() -> None:
                         .classes("rag-nav-btn")
                     )
 
-                ui.separator().style("background-color: rgba(250, 247, 242, 0.12);")
+                ui.separator().style("background-color: rgba(245, 245, 244, 0.12);")
 
-            with (
+            with (  # noqa: SIM117
                 ui.card()
                 .classes("w-full p-3.5 shadow-none rounded-xl gap-3")
                 .style(
-                    "background-color: rgba(250, 247, 242, 0.06); "
-                    "border: 1px solid rgba(250, 247, 242, 0.12);"
+                    "background-color: rgba(245, 245, 244, 0.06); "
+                    "border: 1px solid rgba(245, 245, 244, 0.12);"
                 )
             ):
-                with ui.row().classes("w-full items-center gap-3 no-wrap"):
+                with ui.row().classes("w-full items-center gap-3 no-wrap"):  # noqa: SIM117
                     with (
                         ui.element("div")
-                        .classes("flex items-center justify-center rounded-full shrink-0")
+                        .classes(
+                            "flex items-center justify-center rounded-full shrink-0 "
+                            "text-xs font-semibold"
+                        )
                         .style(
                             "width: 38px; height: 38px; "
-                            "border: 1.5px solid rgba(245, 236, 227, 0.45);"
+                            "background-color: #292524; "
+                            "color: #F5F5F4; "
+                            "border: 1.5px solid rgba(245, 245, 244, 0.25);"
                         )
                     ):
-                        ui.icon("person_outline", size="sm").style("color: #FAF7F2;")
-                    with ui.column().classes("gap-0 min-w-0 flex-1"):
-                        ui.label(full_name).classes("text-sm font-semibold truncate").style(
-                            "color: #FAF7F2;"
+                        ui.label(initials)
+                    with ui.column().classes("gap-0.5 min-w-0 flex-1"):
+                        ui.label(full_name).classes("text-sm font-semibold leading-tight").style(
+                            "color: #F5F5F4;"
                         )
                         if profile_secondary:
-                            ui.label(profile_secondary).classes("text-xs truncate").style(
-                                "color: rgba(250, 247, 242, 0.68);"
+                            ui.label(profile_secondary).classes(
+                                "text-xs leading-snug break-words"
+                            ).style(
+                                "color: rgba(245, 245, 244, 0.68);"
                             )
 
                 ui.button(
@@ -333,7 +340,7 @@ def register_workspace_page() -> None:
                 ).props("outline no-caps color=white").classes(
                     "w-full rounded-lg text-white"
                 ).style(
-                    "border-color: rgba(250, 247, 242, 0.42); color: #FAF7F2 !important;"
+                    "border-color: rgba(245, 245, 244, 0.42); color: #F5F5F4 !important;"
                 )
 
         # Viewport-Locked Content Shell (scrolling stays inside chat/feedback/sub-panels)
@@ -344,9 +351,9 @@ def register_workspace_page() -> None:
                     .props("flat dense no-caps")
                     .classes("px-2.5 py-1 rounded-lg text-sm font-semibold")
                     .style(
-                        "color: var(--bronze); "
-                        "background-color: #F5ECE3; "
-                        "border: 1px solid rgba(154, 107, 67, 0.22);"
+                        "color: var(--espresso); "
+                        "background-color: #FFFFFF; "
+                        "border: 1px solid var(--border-hairline);"
                     )
                 )
             back_bar_ref["row"] = back_row

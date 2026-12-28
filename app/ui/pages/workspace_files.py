@@ -18,6 +18,7 @@ from app.ui.pages.content_admin_helpers import (
 )
 from app.ui.pages.workspace_helpers import can_user_download, can_user_upload
 from app.ui.session_ui import get_ui_token
+from app.ui.theme import render_kpi_card
 
 logger = logging.getLogger(__name__)
 
@@ -242,11 +243,22 @@ def build_files_panel(
             return
         ui.download(res.data, str(ver.get("original_filename", "document.bin")))
 
+    # --- Live KPI Cards ---
+    @ui.refreshable
+    def render_file_kpis() -> None:
+        all_docs = state.get("documents") or []
+        approved_count = sum(1 for d in all_docs if d.get("status") == "approved")
+        with ui.row().classes("w-full gap-4 wrap"):
+            render_kpi_card("Total Authorized Files", f"{len(all_docs)} Documents", "folder_open")
+            render_kpi_card("Verified Revisions", f"{approved_count} Active", "verified")
+
+    render_file_kpis()
+
     # --- Inline Document Preview Dialog ---
     with (
         ui.dialog() as preview_dialog,
         ui.card()
-        .classes("p-5 gap-3 no-wrap")
+        .classes("p-5 gap-3 no-wrap glass-warm rounded-[16px]")
         .style(
             "width: min(92vw, 1100px); max-width: 92vw; "
             "height: 86vh; max-height: 88vh; display: flex; flex-direction: column;"
@@ -266,12 +278,12 @@ def build_files_panel(
             with preview_header:
                 with ui.column().classes("gap-0.5 min-w-0 flex-1"):
                     ui.label(str(preview_ctx["title"] or "Document Preview")).classes(
-                        "text-base font-bold text-slate-900 truncate"
-                    )
+                        "text-base font-bold truncate"
+                    ).style("color: var(--espresso);")
                     if preview_ctx["subtitle"]:
                         ui.label(str(preview_ctx["subtitle"])).classes(
-                            "text-xs text-slate-500 truncate"
-                        )
+                            "text-xs truncate"
+                        ).style("color: var(--sand);")
                 with ui.row().classes("items-center gap-2 shrink-0 no-wrap"):
                     if allow_download and doc_id and isinstance(ver, dict):
 
@@ -279,11 +291,13 @@ def build_files_panel(
                             await _download_version_bytes(doc_id, ver)
 
                         ui.button("Download", icon="download", on_click=_dl_current).props(
-                            "dense outline no-caps color=primary"
+                            "dense outline no-caps"
+                        ).classes("rounded-lg px-2.5").style(
+                            "color: var(--espresso); border-color: var(--border-hairline);"
                         )
                     ui.button(icon="close", on_click=preview_dialog.close).props(
-                        "flat round dense color=grey-7"
-                    ).tooltip("Close preview")
+                        "flat round dense"
+                    ).style("color: var(--sand);").tooltip("Close preview")
 
         def _render_preview_body() -> None:
             preview_body.clear()
@@ -293,27 +307,29 @@ def build_files_panel(
                         "w-full flex-1 items-center justify-center gap-2"
                     ):
                         ui.spinner(size="lg", color="primary")
-                        ui.label("Loading preview...").classes("text-sm text-slate-500")
+                        ui.label("Loading preview...").classes("text-sm").style(
+                            "color: var(--sand);"
+                        )
                     return
 
                 if preview_ctx["error"]:
                     with ui.column().classes(
                         "w-full flex-1 items-center justify-center gap-2 p-6"
                     ):
-                        ui.icon("error_outline", size="lg").classes("text-rose-500")
+                        ui.icon("error_outline", size="lg").style("color: #991B1B;")
                         ui.label(str(preview_ctx["error"])).classes(
-                            "text-sm text-slate-700 text-center max-w-md"
-                        )
+                            "text-sm text-center max-w-md"
+                        ).style("color: var(--walnut);")
                     return
 
                 if preview_ctx["notice"]:
                     with ui.column().classes(
                         "w-full flex-1 items-center justify-center gap-2 p-6"
                     ):
-                        ui.icon("visibility_off", size="lg").classes("text-slate-400")
+                        ui.icon("visibility_off", size="lg").style("color: var(--sand);")
                         ui.label(str(preview_ctx["notice"])).classes(
-                            "text-sm text-slate-700 text-center max-w-md"
-                        )
+                            "text-sm text-center max-w-md"
+                        ).style("color: var(--walnut);")
                     return
 
                 kind = str(preview_ctx["kind"])
@@ -321,9 +337,11 @@ def build_files_panel(
                     host_cls = (
                         "rag-preview-host w-full flex-1 min-h-0 flex "
                         "items-center justify-center overflow-auto "
-                        "bg-slate-100 rounded-lg p-2"
+                        "rounded-lg p-2"
                     )
-                    ui.element("div").classes(host_cls)
+                    ui.element("div").classes(host_cls).style(
+                        "background-color: var(--surface-subtle);"
+                    )
                     return
 
                 if kind in {"text", "docx"}:
@@ -334,21 +352,25 @@ def build_files_panel(
                             else "Showing the first part of a large file."
                         )
                         ui.label(truncate_msg).classes(
-                            "w-full text-xs text-amber-900 bg-amber-50 border "
-                            "border-amber-200 rounded px-3 py-1.5 mb-2 shrink-0"
+                            "w-full text-xs rounded px-3 py-1.5 mb-2 shrink-0"
+                        ).style(
+                            "color: var(--color-pending-text); "
+                            "background-color: var(--color-pending-bg); "
+                            "border: 1px solid rgba(146, 64, 14, 0.25);"
                         )
                     text_classes = (
-                        "text-xs text-slate-800 whitespace-pre-wrap leading-relaxed"
+                        "text-xs whitespace-pre-wrap leading-relaxed"
                         if kind == "docx"
-                        else "text-xs text-slate-800 font-mono whitespace-pre-wrap leading-relaxed"
+                        else "text-xs font-mono whitespace-pre-wrap leading-relaxed"
                     )
                     with ui.column().classes(
-                        "w-full flex-1 min-h-0 overflow-y-auto bg-slate-50 "
-                        "border border-slate-200 rounded-lg p-4"
+                        "w-full flex-1 min-h-0 overflow-y-auto rounded-lg p-4"
+                    ).style(
+                        "background-color: #FFFFFF; border: 1px solid var(--border-hairline);"
                     ):
                         ui.label(str(preview_ctx["text"]) or "(No readable text found.)").classes(
                             text_classes
-                        )
+                        ).style("color: var(--espresso);")
 
         def _on_preview_hide() -> None:
             preview_ctx["seq"] += 1
@@ -479,17 +501,6 @@ def build_files_panel(
         preview_ctx["loading"] = False
         _render_preview_body()
 
-    async def open_version_preview(
-        doc_id: str,
-        doc_title: str,
-        ver: dict[str, Any],
-    ) -> None:
-        ticket = int(preview_ctx["seq"]) + 1
-        preview_ctx["seq"] = ticket
-        ui.run_javascript(_cleanup_blob_js(ticket))
-        preview_dialog.open()
-        await _load_version_into_preview(doc_id, doc_title, ver, ticket)
-
     async def quick_preview_document(doc_id: str, doc_title: str) -> None:
         ticket = int(preview_ctx["seq"]) + 1
         preview_ctx["seq"] = ticket
@@ -539,7 +550,10 @@ def build_files_panel(
         )
 
     # --- Document Details & Revisions Dialog ---
-    with ui.dialog() as detail_dialog, ui.card().classes("w-full max-w-3xl p-6"):
+    with (
+        ui.dialog() as detail_dialog,
+        ui.card().classes("w-full max-w-3xl p-6 glass-warm rounded-[16px]"),
+    ):
         @ui.refreshable
         def render_detail_body() -> None:
             detail = detail_ctx["detail"]
@@ -549,11 +563,11 @@ def build_files_panel(
             doc_title = str(detail.get("title", ""))
             is_home_dept = bool(my_dept_id and str(detail.get("department_id")) == my_dept_id)
 
-            ui.label(doc_title).classes("text-lg font-bold text-slate-900")
+            ui.label(doc_title).classes("text-lg font-bold").style("color: var(--espresso);")
             ui.label(
                 f"{detail.get('department_name', '')} · {detail.get('doc_type', '')} · "
                 f"Rev {detail.get('current_revision_number', 1)} ({detail.get('status', '')})"
-            ).classes("text-xs text-slate-500 mb-3")
+            ).classes("text-xs rag-tabular mb-3").style("color: var(--sand);")
 
             def make_dl(ver: dict[str, Any]) -> Callable[[], Awaitable[None]]:
                 async def _handler() -> None:
@@ -573,48 +587,61 @@ def build_files_panel(
                 orig_name = str(ver.get("original_filename", ""))
                 is_image = _is_annotatable_image(mime, orig_name)
                 st = str(ver.get("approval_status", ""))
-                color = (
-                    "positive"
+                st_style = (
+                    "background-color: var(--color-approved-bg); color: var(--color-approved-text);"
                     if st == "approved"
-                    else ("warning" if st == "pending" else "grey-6")
+                    else (
+                        "background-color: var(--color-pending-bg); color: var(--color-pending-text);"
+                        if st == "pending"
+                        else "background-color: var(--surface-subtle); color: var(--sand);"
+                    )
                 )
                 with (
-                    ui.row().classes(
-                        "w-full p-3 border border-slate-200 rounded-lg mb-2 items-center gap-3 wrap"
-                    ),
+                    ui.row()
+                    .classes("w-full p-3 rounded-xl mb-2 items-center gap-3 wrap")
+                    .style("background-color: #FFFFFF; border: 1px solid var(--border-hairline);"),
                     ui.column().classes("flex-1 min-w-[200px] gap-0"),
                 ):
                     with ui.row().classes("items-center gap-2"):
                         ui.label(f"Rev {ver.get('revision_number')}").classes(
-                            "text-sm font-bold text-slate-800"
-                        )
-                        ui.badge(st, color=color).classes("text-[10px]")
+                            "text-sm font-bold rag-tabular"
+                        ).style("color: var(--espresso);")
+                        ui.label(st).classes("rag-status-pill").style(st_style)
                         ui.label(format_file_size(ver.get("file_size_bytes"))).classes(
-                            "text-xs text-slate-500"
-                        )
-                    ui.label(orig_name).classes("text-xs text-slate-600 font-mono")
-                    if allow_download:
-                        ui.button("Download", icon="download", on_click=make_dl(ver)).props(
-                            "dense outline size=sm color=primary"
-                        )
-                    if is_image:
-                        ui.button(
-                            "Annotate",
-                            icon="draw",
-                            on_click=make_canvas_jump(str(ver["id"])),
-                        ).props("dense outline size=sm color=teal")
+                            "text-xs rag-tabular"
+                        ).style("color: var(--sand);")
+                    ui.label(orig_name).classes("text-xs rag-mono").style("color: var(--walnut);")
+                    with ui.row().classes("gap-1.5 mt-1.5"):
+                        if allow_download:
+                            ui.button("Download", icon="download", on_click=make_dl(ver)).props(
+                                "dense outline size=sm no-caps"
+                            ).classes("rounded-lg px-2.5").style(
+                                "color: var(--espresso); border-color: var(--border-hairline);"
+                            )
+                        if is_image:
+                            ui.button(
+                                "Annotate",
+                                icon="draw",
+                                on_click=make_canvas_jump(str(ver["id"])),
+                            ).props("dense outline size=sm no-caps").classes(
+                                "rounded-lg px-2.5"
+                            ).style(
+                                "color: var(--bronze); border-color: rgba(181, 116, 0, 0.42);"
+                            )
 
             if allow_upload and is_home_dept:
-                ui.separator().classes("my-3")
+                ui.separator().classes("my-3").style("background-color: var(--border-hairline);")
                 ui.label("Submit New Revision (enters pending review)").classes(
-                    "text-xs font-bold uppercase text-slate-600 mb-2"
-                )
+                    "text-xs font-bold uppercase mb-2"
+                ).style("color: var(--sand);")
                 rev_notes = (
                     ui.input(label="Change Notes (optional)")
-                    .props("outlined dense")
+                    .props("outlined dense bg-color=white")
                     .classes("w-full mb-2")
                 )
-                rev_lbl = ui.label("No file selected yet.").classes("text-xs text-slate-500 mb-1")
+                rev_lbl = ui.label("No file selected yet.").classes("text-xs mb-1").style(
+                    "color: var(--sand);"
+                )
 
                 def on_rev_file(e: Any) -> None:
                     staged_rev["name"] = str(e.name)
@@ -659,15 +686,20 @@ def build_files_panel(
                     ui.notify("Revision submitted for Content Admin review.", type="positive")
                     await open_doc_detail(doc_id)
                     await reload_docs()
+                    render_file_kpis.refresh()
                     render_docs_list.refresh()
 
-                ui.button("Submit Revision", icon="upload", on_click=submit_rev).classes(
-                    "bg-teal-700 text-white"
-                ).props("dense unelevated")
+                ui.button("Submit Revision", icon="upload", on_click=submit_rev).props(
+                    "dense unelevated no-caps"
+                ).classes("px-3.5 rounded-lg text-white font-semibold").style(
+                    "background-color: var(--bronze);"
+                )
 
         render_detail_body()
         with ui.row().classes("w-full justify-end mt-4"):
-            ui.button("Close", on_click=detail_dialog.close).props("flat color=grey-7")
+            ui.button("Close", on_click=detail_dialog.close).props("flat no-caps").style(
+                "color: var(--sand);"
+            )
 
     detail_dialog.on("hide", lambda: staged_rev.update({"name": "", "type": "", "bytes": b""}))
 
@@ -687,33 +719,35 @@ def build_files_panel(
     if allow_upload:
         with ui.expansion(
             "Upload Document for Approval (Pending Queue)", icon="upload_file"
-        ).classes("w-full bg-white border border-slate-200 rounded-xl shadow-none"):
+        ).classes("w-full rag-card"):
             ui.label(
                 f"Uploads go into your home department ({session.get('department_name')}) "
                 "and remain visible only to you and Content Admin until approved."
-            ).classes("text-xs text-slate-500 mb-2")
+            ).classes("text-xs mb-2").style("color: var(--sand);")
             with ui.row().classes("w-full gap-3 wrap"):
                 up_title = (
                     ui.input(label="Document Title")
-                    .props("outlined dense")
+                    .props("outlined dense bg-color=white")
                     .classes("flex-1 min-w-[220px]")
                 )
                 up_type = (
                     ui.select(options=DOC_TYPE_OPTIONS, value="sop", label="Doc Type")
-                    .props("outlined dense")
+                    .props("outlined dense bg-color=white")
                     .classes("w-40")
                 )
                 up_scope = (
                     ui.input(label="Scope Key (optional)", placeholder="e.g. project:press-x200")
-                    .props("outlined dense")
-                    .classes("w-52")
+                    .props("outlined dense bg-color=white")
+                    .classes("w-52 rag-mono")
                 )
             up_notes = (
                 ui.input(label="Change Notes (optional)")
-                .props("outlined dense")
+                .props("outlined dense bg-color=white")
                 .classes("w-full my-2")
             )
-            up_lbl = ui.label("No file selected yet.").classes("text-xs text-slate-500 mb-1")
+            up_lbl = ui.label("No file selected yet.").classes("text-xs mb-1").style(
+                "color: var(--sand);"
+            )
 
             def on_new_file(e: Any) -> None:
                 staged_new["name"] = str(e.name)
@@ -771,26 +805,31 @@ def build_files_panel(
                 up_widget.reset()
                 ui.notify("File uploaded and queued for Content Admin approval.", type="positive")
                 await reload_docs()
+                render_file_kpis.refresh()
                 render_docs_list.refresh()
 
             up_btn = (
                 ui.button("Submit Upload", icon="cloud_upload", on_click=submit_upload)
-                .classes("bg-teal-700 text-white")
-                .props("dense unelevated")
+                .props("dense unelevated no-caps")
+                .classes("px-3.5 rounded-lg text-white font-semibold")
+                .style("background-color: var(--bronze);")
             )
     else:
         with ui.row().classes(
-            "w-full p-3 bg-slate-50 border border-slate-200 rounded-xl items-center gap-2"
+            "w-full px-3.5 py-2 rounded-xl items-center gap-2"
+        ).style(
+            "background-color: var(--bronze-soft); "
+            "border: 1px solid rgba(181, 116, 0, 0.28);"
         ):
-            ui.icon("lock", size="xs").classes("text-slate-500")
+            ui.icon("lock", size="xs").style("color: var(--bronze);")
             ui.label(
                 "Read-only access: your role can view and search authorized files, "
                 "but cannot upload new documents."
-            ).classes("text-xs text-slate-600")
+            ).classes("text-xs").style("color: var(--walnut);")
 
     # --- Direct Hybrid Search Card (no Claude tokens used) ---
     with ui.expansion("Direct Document Search (No AI Tokens Used)", icon="search").classes(
-        "w-full bg-white border border-slate-200 rounded-xl shadow-none"
+        "w-full rag-card"
     ):
         def _clear_search_results() -> None:
             search_ctx["seq"] += 1
@@ -813,7 +852,7 @@ def build_files_panel(
                     label="Query or exact code",
                     on_change=on_search_query_change,
                 )
-                .props("outlined dense clearable")
+                .props("outlined dense clearable bg-color=white")
                 .classes("flex-1 min-w-[220px]")
             )
             s_mode = (
@@ -826,7 +865,7 @@ def build_files_panel(
                     value="hybrid",
                     label="Mode",
                 )
-                .props("outlined dense")
+                .props("outlined dense bg-color=white")
                 .classes("w-36")
             )
             s_scope = (
@@ -835,7 +874,7 @@ def build_files_panel(
                     value="",
                     label="Scope",
                 )
-                .props("outlined dense")
+                .props("outlined dense bg-color=white")
                 .classes("w-44")
             )
 
@@ -877,9 +916,12 @@ def build_files_panel(
                 search_ctx["ran"] = True
                 render_search_hits.refresh()
 
-            search_btn = ui.button("Search", icon="search", on_click=run_search).classes(
-                "bg-blue-900 text-white"
-            ).props("dense unelevated")
+            search_btn = (
+                ui.button("Search", icon="search", on_click=run_search)
+                .props("dense unelevated no-caps")
+                .classes("px-3.5 rounded-lg text-white font-semibold")
+                .style("background-color: var(--espresso);")
+            )
             s_query.on("keydown.enter", run_search)
 
         @ui.refreshable
@@ -889,32 +931,39 @@ def build_files_panel(
             hits = search_ctx["hits"]
             if not hits:
                 ui.label("No matching approved chunks found in your authorized scope.").classes(
-                    "text-xs text-slate-500 py-2"
-                )
+                    "text-xs py-2"
+                ).style("color: var(--sand);")
                 return
             for hit in hits:
-                with ui.card().classes("w-full p-3 mb-2 border border-slate-200 shadow-none"):
+                with ui.card().classes("w-full p-3 mb-2 shadow-none rounded-xl").style(
+                    "background-color: #FFFFFF; border: 1px solid var(--border-hairline);"
+                ):
                     with ui.row().classes("items-center justify-between gap-2 wrap"):
                         ui.label(f"{hit.get('title')} (Rev {hit.get('revision_number')})").classes(
-                            "text-sm font-semibold text-slate-800"
-                        )
-                        ui.badge(str(hit.get("match_source", "")), color="teal-7").classes(
-                            "text-[10px]"
+                            "text-sm font-semibold"
+                        ).style("color: var(--espresso);")
+                        ui.label(str(hit.get("match_source", ""))).classes(
+                            "text-[10px] font-semibold px-2 py-0.5 rounded-full rag-mono"
+                        ).style(
+                            "background-color: var(--bronze-soft); color: var(--bronze); "
+                            "border: 1px solid rgba(181, 116, 0, 0.25);"
                         )
                     ui.label(
                         f"{hit.get('department_name', '')} · sim={hit.get('similarity_score')} · "
                         f"kw={hit.get('keyword_score')} · rrf={hit.get('rrf_score')}"
-                    ).classes("text-[11px] text-slate-500")
+                    ).classes("text-[11px] rag-tabular").style("color: var(--sand);")
                     ui.label(str(hit.get("content", ""))[:420]).classes(
-                        "text-xs text-slate-700 mt-1 whitespace-pre-wrap"
-                    )
+                        "text-xs mt-1 whitespace-pre-wrap"
+                    ).style("color: var(--walnut);")
 
         render_search_hits()
 
     # --- Documents Catalog ---
-    with ui.card().classes("w-full p-5 bg-white border border-slate-200 shadow-none rounded-xl"):
+    with ui.card().classes("w-full p-5 rag-card"):
         with ui.row().classes("w-full items-center justify-between mb-3 wrap"):
-            ui.label("Authorized Documents").classes("text-base font-bold text-slate-900")
+            ui.label("Authorized Documents").classes("text-base font-bold").style(
+                "color: var(--espresso);"
+            )
             with ui.row().classes("gap-2 wrap"):
                 def _on_filter_change(key: str, raw_val: Any, default: str) -> None:
                     if filter_guard["resetting"]:
@@ -931,7 +980,7 @@ def build_files_panel(
                         placeholder="Filter title or dept...",
                         on_change=lambda e: _on_filter_change("q", e.value, ""),
                     )
-                    .props("outlined dense clearable")
+                    .props("outlined dense clearable bg-color=white")
                     .classes("w-52")
                 )
                 filter_type_select = (
@@ -940,7 +989,7 @@ def build_files_panel(
                         value="all",
                         on_change=lambda e: _on_filter_change("doc_type", e.value, "all"),
                     )
-                    .props("outlined dense")
+                    .props("outlined dense bg-color=white")
                     .classes("w-36")
                 )
                 filter_status_select = (
@@ -949,7 +998,7 @@ def build_files_panel(
                         value="all",
                         on_change=lambda e: _on_filter_change("status", e.value, "all"),
                     )
-                    .props("outlined dense")
+                    .props("outlined dense bg-color=white")
                     .classes("w-32")
                 )
 
@@ -969,6 +1018,7 @@ def build_files_panel(
                     refresh_btn.props(add="loading")
                     try:
                         ok = await reload_docs()
+                        render_file_kpis.refresh()
                         render_docs_list.refresh()
                         if ok is not False:
                             ui.notify("Filters reset and documents refreshed.", type="positive")
@@ -978,7 +1028,9 @@ def build_files_panel(
 
                 refresh_btn = (
                     ui.button("Refresh", icon="refresh", on_click=refresh_docs)
-                    .props("outline dense color=primary")
+                    .props("outline dense no-caps")
+                    .classes("rounded-lg px-3")
+                    .style("color: var(--espresso); border-color: var(--border-hairline);")
                     .tooltip("Reset filters to All and reload documents")
                 )
 
@@ -1012,14 +1064,20 @@ def build_files_panel(
             ]
             if not rows:
                 ui.label("No accessible documents match your filter.").classes(
-                    "text-sm text-slate-500"
-                )
+                    "text-sm"
+                ).style("color: var(--sand);")
                 return
             action_width = "w-48"
-            ui.label(f"Showing {len(rows)} document(s)").classes("text-xs text-slate-500 mb-2")
+            ui.label(f"Showing {len(rows)} document(s)").classes(
+                "text-xs rag-tabular mb-2"
+            ).style("color: var(--sand);")
             with ui.row().classes(
-                "w-full px-3 py-2 bg-slate-100 rounded-t-lg text-[11px] font-bold uppercase "
-                "text-slate-600 no-wrap"
+                "w-full px-3 py-2.5 rounded-t-lg text-[11px] font-bold uppercase "
+                "tracking-wider no-wrap"
+            ).style(
+                "background-color: var(--surface-subtle); "
+                "color: var(--sand); "
+                "border-bottom: 1px solid var(--border-hairline);"
             ):
                 ui.label("Title").classes("flex-1 min-w-[200px]")
                 ui.label("Department").classes("w-52")
@@ -1030,40 +1088,56 @@ def build_files_panel(
                 doc_id = str(doc["id"])
                 doc_title = str(doc.get("title", ""))
                 st = str(doc.get("status", ""))
-                st_color = (
-                    "positive"
+                st_style = (
+                    "background-color: var(--color-approved-bg); color: var(--color-approved-text);"
                     if st == "approved"
-                    else ("warning" if st == "pending" else "grey-6")
+                    else (
+                        "background-color: var(--color-pending-bg); color: var(--color-pending-text);"
+                        if st == "pending"
+                        else "background-color: var(--surface-subtle); color: var(--sand);"
+                    )
                 )
                 with ui.row().classes(
-                    "w-full px-3 py-2 border-b border-slate-100 items-center no-wrap "
-                    "hover:bg-slate-50"
-                ):
+                    "w-full px-3 py-2.5 items-center no-wrap"
+                ).style("border-bottom: 1px solid var(--border-hairline);"):
                     with ui.column().classes("flex-1 min-w-[200px] gap-0"):
-                        ui.label(doc_title).classes("text-sm font-medium text-slate-800")
+                        ui.label(doc_title).classes("text-sm font-medium").style(
+                            "color: var(--espresso);"
+                        )
                         if doc.get("scope_key"):
                             ui.label(f"scope: {doc['scope_key']}").classes(
-                                "text-[10px] text-purple"
-                            )
+                                "text-[10px] rag-mono"
+                            ).style("color: var(--bronze);")
                     ui.label(str(doc.get("department_name", ""))).classes(
-                        "w-52 text-xs text-slate-600"
-                    )
+                        "w-52 text-xs"
+                    ).style("color: var(--walnut);")
                     with ui.row().classes("w-28 justify-center"):
-                        ui.badge(str(doc.get("doc_type", "")), color="blue-8").classes(
-                            "text-[10px]"
+                        ui.label(str(doc.get("doc_type", ""))).classes(
+                            "text-[10px] font-semibold px-2 py-0.5 rounded-full rag-mono"
+                        ).style(
+                            "background-color: var(--bronze-soft); color: var(--bronze); "
+                            "border: 1px solid rgba(181, 116, 0, 0.25);"
                         )
                     with ui.row().classes("w-24 justify-center"):
-                        ui.badge(st, color=st_color).classes("text-[10px]")
-                    with ui.row().classes(f"{action_width} justify-end gap-1 no-wrap"):
+                        ui.label(st).classes("rag-status-pill").style(st_style)
+                    with ui.row().classes(f"{action_width} justify-end gap-1.5 no-wrap"):
                         ui.button(
                             "Preview",
                             icon="visibility",
                             on_click=make_quick_preview(doc_id, doc_title),
-                        ).props("dense outline size=sm color=primary")
+                        ).props("dense outline size=sm no-caps").classes(
+                            "rounded-lg px-2.5"
+                        ).style(
+                            "color: var(--espresso); border-color: var(--border-hairline);"
+                        )
                         ui.button(
                             "Open",
-                            icon="folder_open",
+                            icon="open_in_new",
                             on_click=make_open_detail(doc_id),
-                        ).props("dense outline size=sm color=primary")
+                        ).props("dense outline size=sm no-caps").classes(
+                            "rounded-lg px-2.5"
+                        ).style(
+                            "color: var(--bronze); border-color: rgba(181, 116, 0, 0.42);"
+                        )
 
         render_docs_list()

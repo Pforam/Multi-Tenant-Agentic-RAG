@@ -8,7 +8,7 @@ from app.ui.session_ui import fetch_live_session, save_ui_session
 from app.ui.theme import apply_page_theme
 
 _BRAND_PANEL_STYLE = (
-    "background-image: radial-gradient(rgba(250, 247, 242, 0.14) 1px, transparent 1px);"
+    "background-image: radial-gradient(rgba(245, 245, 244, 0.14) 1px, transparent 1px);"
     "background-size: 20px 20px;"
 )
 
@@ -33,8 +33,8 @@ def register_login_page() -> None:
                 "w-full max-w-[920px] grid grid-cols-1 md:grid-cols-12 "
                 "rounded-[16px] overflow-hidden"
             ).style(
-                "box-shadow: 0 20px 50px rgba(44, 33, 25, 0.14); "
-                "border: 1px solid rgba(208, 194, 175, 0.55);"
+                "box-shadow: 0 20px 50px rgba(28, 25, 23, 0.14); "
+                "border: 1px solid var(--border-hairline);"
             ),
         ):
             # --- Left Brand Panel (42% / 5 cols) ---
@@ -45,27 +45,27 @@ def register_login_page() -> None:
                     with ui.element("div").classes(
                         "w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
                     ).style(
-                        "background-color: rgba(154, 107, 67, 0.24); "
-                        "border: 1px solid rgba(154, 107, 67, 0.5);"
+                        "background-color: rgba(181, 116, 0, 0.24); "
+                        "border: 1px solid rgba(181, 116, 0, 0.5);"
                     ):
-                        ui.icon("verified_user", size="xs").style("color: #F5ECE3;")
+                        ui.icon("verified_user", size="xs").style("color: var(--bronze-soft);")
                     ui.label("Agentic RAG").classes(
                         "text-sm font-semibold tracking-wide"
-                    ).style("color: #FAF7F2;")
+                    ).style("color: #F5F5F4;")
 
                 with ui.column().classes("gap-3"):
                     ui.label("Multi-Tenant\nKnowledge Workspace").classes(
                         "text-2xl sm:text-3xl font-bold leading-tight whitespace-pre-line"
-                    ).style("color: #FAF7F2;")
+                    ).style("color: #F5F5F4;")
                     ui.label(
                         "Where your organization's knowledge comes together—clear, grounded, and always within reach."
                     ).classes("text-sm leading-relaxed").style(
-                        "color: rgba(250, 247, 242, 0.72);"
+                        "color: rgba(245, 245, 244, 0.72);"
                     )
 
                 ui.label("Workspace").classes(
                     "text-[11px] rag-mono"
-                ).style("color: rgba(245, 236, 227, 0.55);")
+                ).style("color: rgba(245, 245, 244, 0.55);")
 
             # --- Right Auth Form Panel (58% / 7 cols) ---
             with (
@@ -83,16 +83,16 @@ def register_login_page() -> None:
                     tone = feedback["tone"]
                     if tone == "error":
                         bg, fg, bd, icon = (
-                            "#F9ECEA",
-                            "#8A3A32",
-                            "rgba(138, 58, 50, 0.28)",
+                            "var(--color-denied-bg)",
+                            "var(--color-denied-text)",
+                            "rgba(153, 27, 27, 0.28)",
                             "error_outline",
                         )
                     else:
                         bg, fg, bd, icon = (
-                            "#EDF3EE",
-                            "#3F5E45",
-                            "rgba(63, 94, 69, 0.28)",
+                            "var(--color-approved-bg)",
+                            "var(--color-approved-text)",
+                            "rgba(22, 101, 52, 0.28)",
                             "check_circle",
                         )
                     with ui.row().classes(
@@ -270,7 +270,7 @@ def register_login_page() -> None:
                                     (ok_len, "8+ characters"),
                                     (ok_match, "Passwords match"),
                                 ):
-                                    color = "#3F5E45" if passed else "#857567"
+                                    color = "var(--color-approved-text)" if passed else "var(--sand)"
                                     icon = (
                                         "check_circle"
                                         if passed
