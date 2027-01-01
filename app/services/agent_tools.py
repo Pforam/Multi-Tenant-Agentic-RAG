@@ -146,6 +146,18 @@ def format_hits_for_claude(hits: list[tuple[str, DocumentSearchHit]]) -> str:
         if meta.get("row_range"):
             location_parts.append(f"rows={meta['row_range']}")
 
+        source_type = html.escape(str(meta.get("source_type") or "native_text"), quote=True)
+        ocr_attrs = [f'source_type="{source_type}"']
+        ocr_conf = meta.get("ocr_confidence")
+        if isinstance(ocr_conf, (int, float)) and not isinstance(ocr_conf, bool):
+            ocr_attrs.append(f'ocr_confidence="{ocr_conf:.2f}"')
+        if meta.get("is_flagged"):
+            ocr_attrs.append('ocr_flagged="true"')
+            raw_flags = meta.get("ocr_flags")
+            if isinstance(raw_flags, list) and raw_flags:
+                safe_flags = html.escape(",".join(str(f) for f in raw_flags), quote=True)
+                ocr_attrs.append(f'ocr_flags="{safe_flags}"')
+
         snippet = _neutralize_xml_closers(hit.content.strip())
         if len(snippet) > MAX_CHUNK_CHARS_IN_PROMPT:
             snippet = snippet[:MAX_CHUNK_CHARS_IN_PROMPT].rstrip() + "..."
@@ -156,7 +168,8 @@ def format_hits_for_claude(hits: list[tuple[str, DocumentSearchHit]]) -> str:
         safe_loc = html.escape(", ".join(location_parts), quote=True)
         lines.append(
             f'<source id="{cid}" title="{safe_title}" doc_type="{safe_type}" '
-            f'department="{safe_dept}" match="{hit.match_source}" location="{safe_loc}">\n'
+            f'department="{safe_dept}" match="{hit.match_source}" location="{safe_loc}" '
+            f'{" ".join(ocr_attrs)}>\n'
             f"{snippet}\n"
             "</source>"
         )

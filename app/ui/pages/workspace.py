@@ -16,7 +16,7 @@ from app.ui.session_ui import (
     logout_and_redirect,
     require_portal_session,
 )
-from app.ui.theme import apply_page_theme, render_top_bar
+from app.ui.theme import apply_page_theme
 
 _VIEW_LABELS: dict[str, str] = {
     "chat": "Ask AI",
@@ -24,6 +24,16 @@ _VIEW_LABELS: dict[str, str] = {
     "feedback": "Feedback",
     "drawings": "Blueprint Canvas",
 }
+
+_LOGO_SVG = (
+    '<svg width="28" height="28" viewBox="0 0 28 28" fill="none" '
+    'xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
+    '<rect x="3" y="3" width="16" height="16" rx="4" fill="#B57400" fill-opacity="0.22" '
+    'stroke="#B57400" stroke-width="1.75"/>'
+    '<rect x="9" y="9" width="16" height="16" rx="4" fill="#B57400"/>'
+    '<path d="M13 17H21M17 13V21" stroke="#FFFFFF" stroke-width="1.75" stroke-linecap="round"/>'
+    "</svg>"
+)
 
 
 def _extract_view_from_event(args: Any) -> str:
@@ -139,9 +149,9 @@ def register_workspace_page() -> None:
             highlighted = "chat" if active_view == "feedback" else active_view
             for key, btn in nav_buttons.items():
                 if key == highlighted:
-                    btn.classes(add="rag-nav-btn-active")
+                    btn.classes(add="rag-capsule-btn-active")
                 else:
-                    btn.classes(remove="rag-nav-btn-active")
+                    btn.classes(remove="rag-capsule-btn-active")
 
         def _sync_back_bar() -> None:
             bar_row = back_bar_ref.get("row")
@@ -227,87 +237,83 @@ def register_workspace_page() -> None:
             if callable(refresh_rail):
                 refresh_rail()
 
-        tenant_name = str(session.get("tenant_name") or session.get("tenant_code") or "Workspace")
+        tenant_name = str(session.get("tenant_name") or session.get("tenant_code") or "Tenant")
         full_name = str(session.get("full_name") or session.get("employee_code") or "User")
         initials = "".join(p[0] for p in full_name.split()[:2]).upper() or "U"
-        profile_secondary = str(session.get("employee_code") or session.get("email") or "")
-        if session.get("department_name"):
-            profile_secondary = f"{profile_secondary} · {session['department_name']}"
+        dept_name = str(session.get("department_name") or "")
+        role_tier = str(session.get("role_tier") or "").upper()
+        profile_meta_parts = [p for p in (dept_name, role_tier) if p]
+        profile_meta = " · ".join(profile_meta_parts)
 
         apply_page_theme()
         ui.query("body").classes("rag-workspace-locked")
-        render_top_bar(
-            session,
-            f"Workspace",
-            show_user_controls=False,
-        )
 
-        # Left Carbon Sidebar
+        # Horizontal Top Navigation Bar
         with (
-            ui.left_drawer(value=True, fixed=True, bordered=False)
-            .props("width=268 breakpoint=1024")
-            .classes("p-0")
-            .style("background-color: var(--espresso); color: #F5F5F4;"),
-            ui.column()
-            .classes("w-full justify-between p-4 gap-4 no-wrap")
-            .style("min-height: 100%; background-color: var(--espresso);"),
+            ui.header()
+            .classes("rag-top-header px-5 py-0 flex items-center")
+            .style("height: var(--header-height);"),
+            ui.row().classes("w-full items-center justify-between gap-4 no-wrap"),
         ):
-            with ui.column().classes("w-full gap-4 no-wrap"):
+            # Left: Brand + Tenant
+            with ui.row().classes("items-center gap-3 no-wrap shrink-0"):
                 with (
-                    ui.card()
-                    .classes("w-full p-4 shadow-none rounded-xl")
+                    ui.element("div")
+                    .classes("flex items-center justify-center rounded-xl shrink-0")
                     .style(
-                        "background-color: rgba(245, 245, 244, 0.06); "
-                        "border: 1px solid rgba(245, 245, 244, 0.12);"
+                        "width: 34px; height: 34px; "
+                        "background-color: #544324; "
+                        "border: 1.5px solid #B57400;"
                     )
                 ):
-                    ui.label("Agentic RAG").classes("text-base font-bold leading-tight").style(
-                        "color: #F5F5F4;"
-                    )
-                    ui.label(tenant_name).classes("text-xs mt-0.5").style(
-                        "color: rgba(245, 245, 244, 0.68);"
-                    )
-
-                with ui.column().classes("w-full gap-1.5 no-wrap"):
-                    nav_buttons["chat"] = (
-                        ui.button(
-                            "Ask AI",
-                            icon="chat_bubble_outline",
-                            on_click=lambda: set_view("chat"),
-                        )
-                        .props("flat no-caps align=left")
-                        .classes("rag-nav-btn")
-                    )
-                    nav_buttons["files"] = (
-                        ui.button(
-                            "Files & Search",
-                            icon="folder_open",
-                            on_click=lambda: set_view("files"),
-                        )
-                        .props("flat no-caps align=left")
-                        .classes("rag-nav-btn")
-                    )
-                    nav_buttons["drawings"] = (
-                        ui.button(
-                            "Blueprint Canvas",
-                            icon="draw",
-                            on_click=lambda: set_view("drawings"),
-                        )
-                        .props("flat no-caps align=left")
-                        .classes("rag-nav-btn")
-                    )
-
-                ui.separator().style("background-color: rgba(245, 245, 244, 0.12);")
-
-            with (  # noqa: SIM117
-                ui.card()
-                .classes("w-full p-3.5 shadow-none rounded-xl gap-3")
-                .style(
-                    "background-color: rgba(245, 245, 244, 0.06); "
-                    "border: 1px solid rgba(245, 245, 244, 0.12);"
+                    ui.icon("verified_user", size="18px").style("color: #FBF3E0;")
+                with ui.column().classes("gap-0"):
+                    ui.label("Agentic RAG").classes(
+                        "text-sm font-bold leading-tight"
+                    ).style("color: var(--espresso);")
+                    ui.label("Multi-Tenant Workspace").classes(
+                        "text-[11px] leading-tight"
+                    ).style("color: var(--sand);")
+                ui.element("div").style(
+                    "width: 1px; height: 24px; background-color: var(--surface-subtle);"
                 )
-            ):
-                with ui.row().classes("w-full items-center gap-3 no-wrap"):  # noqa: SIM117
+                ui.label(tenant_name).classes(
+                    "text-xs font-semibold truncate max-w-[180px]"
+                ).style("color: var(--walnut);")
+
+            # Center: Floating Capsule Navigation
+            with ui.row().classes("items-center no-wrap rag-capsule-nav shrink-0"):
+                nav_buttons["chat"] = (
+                    ui.button(
+                        "Ask AI",
+                        icon="chat_bubble_outline",
+                        on_click=lambda: set_view("chat"),
+                    )
+                    .props("flat dense no-caps")
+                    .classes("rag-capsule-btn")
+                )
+                nav_buttons["files"] = (
+                    ui.button(
+                        "Files & Search",
+                        icon="folder_open",
+                        on_click=lambda: set_view("files"),
+                    )
+                    .props("flat dense no-caps")
+                    .classes("rag-capsule-btn")
+                )
+                nav_buttons["drawings"] = (
+                    ui.button(
+                        "Blueprint Canvas",
+                        icon="draw",
+                        on_click=lambda: set_view("drawings"),
+                    )
+                    .props("flat dense no-caps")
+                    .classes("rag-capsule-btn")
+                )
+
+            # Right: Employee Profile (no dropdown arrow) + Logout
+            with ui.row().classes("items-center gap-3 no-wrap shrink-0"):
+                with ui.row().classes("items-center gap-2.5 no-wrap"):
                     with (
                         ui.element("div")
                         .classes(
@@ -315,45 +321,43 @@ def register_workspace_page() -> None:
                             "text-xs font-semibold"
                         )
                         .style(
-                            "width: 38px; height: 38px; "
-                            "background-color: #292524; "
-                            "color: #F5F5F4; "
-                            "border: 1.5px solid rgba(245, 245, 244, 0.25);"
+                            "width: 34px; height: 34px; "
+                            "background-color: var(--bronze-soft); "
+                            "color: var(--bronze-dark); "
+                            "border: 1px solid rgba(181, 116, 0, 0.28);"
                         )
                     ):
                         ui.label(initials)
-                    with ui.column().classes("gap-0.5 min-w-0 flex-1"):
-                        ui.label(full_name).classes("text-sm font-semibold leading-tight").style(
-                            "color: #F5F5F4;"
-                        )
-                        if profile_secondary:
-                            ui.label(profile_secondary).classes(
-                                "text-xs leading-snug break-words"
-                            ).style(
-                                "color: rgba(245, 245, 244, 0.68);"
-                            )
+                    with ui.column().classes("gap-0 leading-tight"):
+                        ui.label(full_name).classes(
+                            "text-xs font-semibold leading-tight"
+                        ).style("color: var(--espresso);")
+                        if profile_meta:
+                            ui.label(profile_meta).classes(
+                                "text-[11px] rag-mono leading-tight"
+                            ).style("color: var(--sand);")
 
                 ui.button(
                     "Logout",
                     icon="logout",
                     on_click=logout_and_redirect,
-                ).props("outline no-caps color=white").classes(
-                    "w-full rounded-lg text-white"
+                ).props("outline dense no-caps").classes(
+                    "text-xs rounded-full px-3 py-1"
                 ).style(
-                    "border-color: rgba(245, 245, 244, 0.42); color: #F5F5F4 !important;"
+                    "color: var(--espresso); border-color: rgba(28, 25, 23, 0.22);"
                 )
 
-        # Viewport-Locked Content Shell (scrolling stays inside chat/feedback/sub-panels)
+        # Viewport-Locked Content Shell
         with ui.column().classes("w-full items-stretch rag-workspace-shell no-wrap"):
-            with ui.row().classes("w-full items-center shrink-0") as back_row:
+            with ui.row().classes("w-full items-center shrink-0 px-6 pt-3") as back_row:
                 back_btn = (
                     ui.button("Back to Ask AI", icon="arrow_back", on_click=go_back)
                     .props("flat dense no-caps")
-                    .classes("px-2.5 py-1 rounded-lg text-sm font-semibold")
+                    .classes("px-3 py-1 rounded-full text-xs font-semibold")
                     .style(
                         "color: var(--espresso); "
                         "background-color: #FFFFFF; "
-                        "border: 1px solid var(--border-hairline);"
+                        "border: 1px solid var(--surface-subtle);"
                     )
                 )
             back_bar_ref["row"] = back_row
@@ -371,13 +375,13 @@ def register_workspace_page() -> None:
                 )
 
             panel_files = ui.column().classes(
-                "w-full items-stretch rag-panel-scroll gap-4 pr-1 no-wrap"
+                "w-full items-stretch rag-panel-scroll gap-4 px-6 py-4 no-wrap"
             )
             with panel_files:
                 build_files_panel(session, state, reload_docs, open_version_in_canvas)
 
             panel_feedback = ui.column().classes(
-                "w-full items-stretch rag-panel-scroll gap-4 pr-1 no-wrap"
+                "w-full items-stretch rag-panel-scroll gap-4 px-6 py-4 no-wrap"
             )
             with panel_feedback:
                 build_feedback_panel(
@@ -385,7 +389,7 @@ def register_workspace_page() -> None:
                 )
 
             panel_drawings = ui.column().classes(
-                "w-full items-stretch rag-panel-scroll gap-4 pr-1 no-wrap"
+                "w-full items-stretch rag-panel-scroll gap-4 px-6 py-4 no-wrap"
             )
             with panel_drawings:
                 canvas_loader["fn"] = build_drawings_panel(session, state, reload_assets)

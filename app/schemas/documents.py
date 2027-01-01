@@ -188,3 +188,8 @@ class RevisionActionResponse(BaseModel):
     superseded_version_ids: list[uuid.UUID] = Field(default_factory=list)
     index_status: Literal["indexed", "skipped_no_text"] | None = None
     indexed_chunks: int | None = None
+
+class DocumentScopeUpdateRequest(BaseModel):
+    """Payload for updating a document's scope_key (pass null/empty to clear)."""
+
+    scope_key: str | None = Field(default=None, max_length=120)

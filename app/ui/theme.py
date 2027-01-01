@@ -7,7 +7,6 @@ from app.ui.session_ui import logout_and_redirect
 _THEME_CSS = """
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root {
@@ -22,6 +21,7 @@ _THEME_CSS = """
   --walnut: #44403C;
   --sand: #78716C;
   --bronze: #B57400;
+  --bronze-dark: #8F5B00;
   --bronze-soft: #FBF3E0;
 
   /* Legacy variable aliases so existing pages keep working smoothly */
@@ -76,6 +76,12 @@ body {
   letter-spacing: -0.02em;
 }
 
+.rag-dotted-canvas {
+  background-color: var(--bg-app);
+  background-image: radial-gradient(rgba(120, 113, 108, 0.22) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
 .rag-graph-grid {
   background-color: #FFFFFF;
   background-image:
@@ -120,16 +126,68 @@ body {
 }
 
 .rag-top-header {
-  background: rgba(245, 245, 244, 0.82) !important;
+  background: rgba(255, 255, 255, 0.90) !important;
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border-bottom: 1px solid var(--border-hairline);
+  border-bottom: 1px solid var(--surface-subtle);
   color: var(--espresso) !important;
   box-shadow: none !important;
 }
 
 .rag-top-header-super {
   border-top: 2px solid var(--bronze);
+}
+
+/* Floating horizontal capsule nav for Workspace */
+.rag-capsule-nav {
+  background-color: var(--bg-app);
+  border: 1px solid var(--surface-subtle);
+  border-radius: 999px;
+  padding: 4px;
+  gap: 4px;
+}
+
+.rag-capsule-btn {
+  border-radius: 999px !important;
+  padding: 6px 14px !important;
+  color: var(--walnut) !important;
+  background-color: transparent !important;
+  font-weight: 500;
+  font-size: 13px;
+  transition: background-color 150ms cubic-bezier(0.2, 0.8, 0.2, 1), color 150ms ease;
+}
+
+.rag-capsule-btn:hover {
+  background-color: var(--surface-subtle) !important;
+  color: var(--espresso) !important;
+}
+
+.rag-capsule-btn-active {
+  background-color: var(--espresso) !important;
+  color: #FFFFFF !important;
+}
+
+.rag-capsule-btn-active:hover {
+  background-color: #292524 !important;
+  color: #FFFFFF !important;
+}
+
+/* Floating prompt composer capsule */
+.rag-composer-capsule {
+  background-color: var(--surface-solid);
+  border: 1px solid var(--surface-subtle);
+  border-radius: 999px;
+  box-shadow: var(--shadow-float);
+}
+
+.rag-btn-ochre {
+  background-color: var(--espresso) !important;
+  color: #FFFFFF !important;
+  border-radius: 999px;
+}
+
+.rag-btn-ochre:hover {
+  background-color: #292524 !important;
 }
 
 .rag-nav-btn {
@@ -215,8 +273,8 @@ body {
   .rag-workspace-shell {
     height: 100%;
     min-height: 0;
-    padding: 20px 24px;
-    gap: 16px;
+    padding: 0;
+    gap: 0;
     overflow: hidden;
     flex-wrap: nowrap !important;
   }
@@ -236,6 +294,10 @@ body {
     display: flex;
     flex-direction: column;
     flex-wrap: nowrap !important;
+    width: 30%;
+    min-width: 300px;
+    border-right: 1px solid var(--surface-subtle);
+    background-color: var(--surface-solid);
   }
 }
 

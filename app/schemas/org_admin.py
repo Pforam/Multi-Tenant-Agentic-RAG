@@ -147,6 +147,7 @@ class EmployeeUpdateRequest(BaseModel):
     """Updates an employee's active status, role, home department, or access expiry."""
 
     full_name: str | None = Field(default=None, min_length=2, max_length=200)
+    email: str | None = None
     is_active: bool | None = None
     role_id: uuid.UUID | None = None
     department_id: uuid.UUID | None = None

@@ -428,13 +428,13 @@ def register_super_admin_page() -> None:
                     .style("background-color: var(--espresso);")
                 )
 
-        # --- Dialog 2: Lockout Recovery (Reset Content Admin Code) ---
+        # --- Dialog 2: Lockout Recovery / Replace Content Admin ---
         pending_reset: dict[str, Any] = {"tenant": None, "error": ""}
         with (
             ui.dialog() as reset_dialog,
             ui.card().classes("w-full max-w-md p-6 gap-3 glass-warm rounded-[16px]"),
         ):
-            ui.label("Issue Content Admin Reset Code").classes("text-lg font-bold").style(
+            ui.label("Reset or Replace Content Admin").classes("text-lg font-bold").style(
                 "color: var(--espresso);"
             )
 
@@ -444,23 +444,39 @@ def register_super_admin_page() -> None:
                 if tenant is None:
                     return
                 ui.label(
-                    f"Generate a new one-time password reset code for a Content Admin of "
-                    f"{tenant['name']} ({tenant['code']})."
+                    f"Issue a one-time password reset code for {tenant['name']} ({tenant['code']})."
                 ).classes("text-xs").style("color: var(--walnut);")
                 ui.label(
-                    "Use this for lockout recovery only. You never see the admin's password "
-                    "or any company files, chats, or feedback."
-                ).classes("text-[11px]").style("color: var(--sand);")
+                    "Leave New Full Name and New Email blank for a normal password reset. "
+                    "Fill both to deactivate the outgoing Content Admin and create a replacement "
+                    "while keeping past audit logs intact."
+                ).classes("text-[11px] leading-snug").style("color: var(--sand);")
 
             render_reset_header()
 
             reset_emp_input = (
                 ui.input(
-                    label="Content Admin Employee ID (optional if only one exists)",
+                    label="Employee ID (optional)",
                     placeholder="e.g. AST_CADMIN",
                 )
                 .props("outlined dense bg-color=white")
                 .classes("w-full rag-mono")
+            )
+            reset_name_input = (
+                ui.input(
+                    label="New Full Name (only if replacing admin)",
+                    placeholder="e.g. Priya Nair",
+                )
+                .props("outlined dense bg-color=white")
+                .classes("w-full")
+            )
+            reset_email_input = (
+                ui.input(
+                    label="New Email (only if replacing admin)",
+                    placeholder="e.g. priya@company.example",
+                )
+                .props("outlined dense bg-color=white")
+                .classes("w-full")
             )
 
             @ui.refreshable
@@ -482,6 +498,9 @@ def register_super_admin_page() -> None:
                     return
 
                 emp_code = (reset_emp_input.value or "").strip().upper()
+                new_full_name = (reset_name_input.value or "").strip()
+                new_email = (reset_email_input.value or "").strip().lower()
+
                 if emp_code and not _EMPLOYEE_CODE_RE.fullmatch(emp_code):
                     pending_reset["error"] = (
                         "Employee ID must be 2–64 chars using letters, digits, dot, "
@@ -490,9 +509,30 @@ def register_super_admin_page() -> None:
                     render_reset_error.refresh()
                     return
 
+                if bool(new_full_name) != bool(new_email):
+                    pending_reset["error"] = (
+                        "Enter both New Full Name and New Email to replace the Content Admin, "
+                        "or leave both blank for a password reset."
+                    )
+                    render_reset_error.refresh()
+                    return
+
+                if new_full_name and len(new_full_name) < 2:
+                    pending_reset["error"] = "New Full Name must be at least 2 characters."
+                    render_reset_error.refresh()
+                    return
+
+                if new_email and not _EMAIL_RE.fullmatch(new_email):
+                    pending_reset["error"] = "Enter a valid New Email address."
+                    render_reset_error.refresh()
+                    return
+
                 payload: dict[str, Any] = {}
                 if emp_code:
                     payload["employee_code"] = emp_code
+                if new_full_name and new_email:
+                    payload["full_name"] = new_full_name
+                    payload["email"] = new_email
 
                 reset_submit_btn.disable()
                 reset_submit_btn.props(add="loading")
@@ -526,13 +566,20 @@ def register_super_admin_page() -> None:
 
                 raw_admin = data.get("content_admin")
                 admin_info = raw_admin if isinstance(raw_admin, dict) else {}
+                is_replacement = bool(new_full_name and new_email)
 
                 reset_emp_input.value = ""
+                reset_name_input.value = ""
+                reset_email_input.value = ""
                 pending_reset["error"] = ""
                 reset_dialog.close()
 
                 show_one_time_code(
-                    heading="Lockout Recovery · One-Time Reset Code",
+                    heading=(
+                        "Content Admin Replaced · One-Time Activation Code"
+                        if is_replacement
+                        else "Lockout Recovery · One-Time Reset Code"
+                    ),
                     tenant_code=str(data.get("tenant_code") or tenant["code"]),
                     tenant_name=str(tenant["name"]),
                     employee_code=str(
@@ -642,6 +689,8 @@ def register_super_admin_page() -> None:
                 pending_reset["tenant"] = tenant
                 pending_reset["error"] = ""
                 reset_emp_input.value = ""
+                reset_name_input.value = ""
+                reset_email_input.value = ""
                 render_reset_header.refresh()
                 render_reset_error.refresh()
                 reset_dialog.open()

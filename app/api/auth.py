@@ -68,13 +68,6 @@ async def _resolve_tenant_id(session_factory: object, tenant_code: str) -> uuid.
         ).scalar_one_or_none()
 
 
-def _is_employee_access_valid(employee: Employee, now: datetime) -> bool:
-    """Verify employee is active and not past any optional contractor expiry date."""
-    if not employee.is_active:
-        return False
-    return not (employee.access_expires_at is not None and employee.access_expires_at <= now)
-
-
 async def _login_platform_operator(
     payload: LoginRequest,
     redis_client: aioredis.Redis,
@@ -88,19 +81,25 @@ async def _login_platform_operator(
             detail="Platform Operator login is not configured. Set PLATFORM_ADMIN_PASSWORD in .env.",
         )
 
+    emp_code = payload.employee_code.strip()
     code_matches = secrets.compare_digest(
-        payload.employee_code.strip().encode("utf-8"),
+        emp_code.encode("utf-8"),
         settings.platform_admin_code.strip().encode("utf-8"),
     )
     password_matches = secrets.compare_digest(
         payload.password.encode("utf-8"),
         settings.platform_admin_password.encode("utf-8"),
     )
-    if not (code_matches and password_matches):
+    if not code_matches:
         verify_dummy_password(payload.password)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid platform operator credentials.",
+            detail=f"No Platform Operator account matches '{emp_code}'.",
+        )
+    if not password_matches:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=f"Password entered for '{emp_code}' is wrong.",
         )
 
     token, jti, expires_in = create_access_token(
@@ -307,12 +306,13 @@ async def login(payload: LoginRequest, request: Request) -> TokenResponse:
     if payload.tenant_code is None:
         return await _login_platform_operator(payload, redis_client)
 
+    emp_code = payload.employee_code.strip()
     tenant_id = await _resolve_tenant_id(session_factory, payload.tenant_code)
     if tenant_id is None:
         verify_dummy_password(payload.password)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid tenant code, employee ID, or password.",
+            detail=f"Tenant code '{payload.tenant_code}' was not found or is inactive.",
         )
 
     lookup_ctx = DbSecurityContext(
@@ -325,6 +325,13 @@ async def login(payload: LoginRequest, request: Request) -> TokenResponse:
         tenant = (
             await db.execute(select(Tenant).where(Tenant.id == tenant_id))
         ).scalar_one_or_none()
+        if tenant is None or not tenant.is_active:
+            verify_dummy_password(payload.password)
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=f"Tenant code '{payload.tenant_code}' is currently inactive.",
+            )
+
         emp_row = (
             await db.execute(
                 select(Employee, Role, Department)
@@ -332,30 +339,42 @@ async def login(payload: LoginRequest, request: Request) -> TokenResponse:
                 .outerjoin(Department, Department.id == Employee.department_id)
                 .where(
                     Employee.tenant_id == tenant_id,
-                    Employee.employee_code == payload.employee_code.strip(),
+                    Employee.employee_code == emp_code,
                 )
             )
         ).one_or_none()
 
-        if tenant is None or not tenant.is_active or emp_row is None:
+        if emp_row is None:
             verify_dummy_password(payload.password)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid tenant code, employee ID, or password.",
+                detail=f"Employee ID '{emp_code}' was not found in tenant '{payload.tenant_code}'.",
             )
 
         employee, role, dept = emp_row
-        if not _is_employee_access_valid(employee, now) or employee.password_hash is None:
+        if not employee.is_active:
             verify_dummy_password(payload.password)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid tenant code, employee ID, or password.",
+                detail=f"Account '{emp_code}' is deactivated. Contact your Content Admin.",
+            )
+        if employee.access_expires_at is not None and employee.access_expires_at <= now:
+            verify_dummy_password(payload.password)
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=f"Access for Employee ID '{emp_code}' has expired.",
+            )
+        if employee.password_hash is None:
+            verify_dummy_password(payload.password)
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=f"Account '{emp_code}' is not activated yet. Use Activate / Reset with your one-time code.",
             )
 
         if not verify_password(payload.password, employee.password_hash):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid tenant code, employee ID, or password.",
+                detail=f"Password entered for Employee ID '{emp_code}' is wrong.",
             )
 
         token_response = await _issue_session_token(
@@ -382,12 +401,13 @@ async def activate_password(payload: ActivatePasswordRequest, request: Request) 
     session_factory = request.app.state.db_session_factory
     redis_client = request.app.state.redis_client
 
+    emp_code = payload.employee_code.strip()
     tenant_id = await _resolve_tenant_id(session_factory, payload.tenant_code)
     if tenant_id is None:
         verify_dummy_password(payload.activation_code)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired activation code.",
+            detail=f"Tenant code '{payload.tenant_code}' was not found or is inactive.",
         )
 
     lookup_ctx = DbSecurityContext(
@@ -401,6 +421,13 @@ async def activate_password(payload: ActivatePasswordRequest, request: Request) 
         tenant = (
             await db.execute(select(Tenant).where(Tenant.id == tenant_id))
         ).scalar_one_or_none()
+        if tenant is None or not tenant.is_active:
+            verify_dummy_password(payload.activation_code)
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=f"Tenant code '{payload.tenant_code}' is currently inactive.",
+            )
+
         emp_row = (
             await db.execute(
                 select(Employee, Role, Department)
@@ -408,41 +435,65 @@ async def activate_password(payload: ActivatePasswordRequest, request: Request) 
                 .outerjoin(Department, Department.id == Employee.department_id)
                 .where(
                     Employee.tenant_id == tenant_id,
-                    Employee.employee_code == payload.employee_code.strip(),
+                    Employee.employee_code == emp_code,
                 )
             )
         ).one_or_none()
 
-        if tenant is None or not tenant.is_active or emp_row is None:
+        if emp_row is None:
             verify_dummy_password(payload.activation_code)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid or expired activation code.",
+                detail=f"Employee ID '{emp_code}' was not found in tenant '{payload.tenant_code}'.",
             )
 
         employee, role, dept = emp_row
-        if (
-            not _is_employee_access_valid(employee, now)
-            or employee.activation_code_hash is None
-            or employee.activation_expires_at is None
-            or employee.activation_expires_at <= now
-            or employee.activation_attempts >= MAX_ACTIVATION_ATTEMPTS
-        ):
+        if not employee.is_active:
             verify_dummy_password(payload.activation_code)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid or expired activation code.",
+                detail=f"Account '{emp_code}' is deactivated. Contact your Content Admin.",
+            )
+        if employee.access_expires_at is not None and employee.access_expires_at <= now:
+            verify_dummy_password(payload.activation_code)
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=f"Access for Employee ID '{emp_code}' has expired.",
+            )
+        if employee.activation_code_hash is None:
+            verify_dummy_password(payload.activation_code)
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=f"No active one-time code exists for '{emp_code}'. Request a new reset code.",
+            )
+        if employee.activation_attempts >= MAX_ACTIVATION_ATTEMPTS:
+            verify_dummy_password(payload.activation_code)
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Too many failed attempts. Request a new one-time code.",
+            )
+        if employee.activation_expires_at is None or employee.activation_expires_at <= now:
+            verify_dummy_password(payload.activation_code)
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=f"The one-time code for '{emp_code}' has expired. Request a new one.",
             )
 
         if not verify_one_time_code(payload.activation_code, employee.activation_code_hash):
             employee.activation_attempts += 1
-            if employee.activation_attempts >= MAX_ACTIVATION_ATTEMPTS:
+            remaining = MAX_ACTIVATION_ATTEMPTS - employee.activation_attempts
+            if remaining <= 0:
                 employee.activation_code_hash = None
                 employee.activation_expires_at = None
             await db.commit()
+            msg = (
+                f"One-time code for '{emp_code}' is wrong ({remaining} attempt(s) left)."
+                if remaining > 0
+                else "One-time code locked after too many wrong attempts. Request a new one."
+            )
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid or expired activation code.",
+                detail=msg,
             )
 
         employee.password_hash = hash_password(payload.new_password)

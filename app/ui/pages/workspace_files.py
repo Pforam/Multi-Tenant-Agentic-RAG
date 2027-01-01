@@ -569,6 +569,58 @@ def build_files_panel(
                 f"Rev {detail.get('current_revision_number', 1)} ({detail.get('status', '')})"
             ).classes("text-xs rag-tabular mb-3").style("color: var(--sand);")
 
+            my_emp_id = str(session.get("employee_id") or "")
+            is_admin = session.get("role_type") == "content_admin"
+            is_uploader = str(detail.get("uploaded_by") or "") == my_emp_id
+            doc_status = str(detail.get("status") or "")
+            can_edit_scope = is_admin or (doc_status == "pending" and is_uploader)
+            current_scope = str(detail.get("scope_key") or "")
+
+            with ui.row().classes("w-full items-center gap-2 mb-3 wrap"):
+                if can_edit_scope:
+                    scope_in = (
+                        ui.input(
+                            label="Scope Key",
+                            value=current_scope,
+                            placeholder="e.g. project:press-x200 (leave blank to clear)",
+                        )
+                        .props("outlined dense bg-color=white")
+                        .classes("w-72 rag-mono")
+                    )
+
+                    async def save_scope() -> None:
+                        new_val = (scope_in.value or "").strip().lower() or None
+                        save_scope_btn.disable()
+                        try:
+                            res = await api_request(
+                                "PATCH",
+                                f"/api/documents/{doc_id}/scope",
+                                token=get_ui_token(),
+                                json={"scope_key": new_val},
+                            )
+                        finally:
+                            save_scope_btn.enable()
+                        if bounce_if_unauthorized(res):
+                            return
+                        if not res.ok:
+                            ui.notify(res.detail, type="negative")
+                            return
+                        detail["scope_key"] = new_val
+                        ui.notify("Scope key updated.", type="positive")
+                        await reload_docs()
+                        render_docs_list.refresh()
+
+                    save_scope_btn = (
+                        ui.button("Save Scope", icon="save", on_click=save_scope)
+                        .props("dense unelevated no-caps")
+                        .classes("px-3 rounded-lg text-white font-semibold")
+                        .style("background-color: var(--espresso);")
+                    )
+                else:
+                    ui.label(f"Scope Key: {current_scope or 'None'}").classes(
+                        "text-xs rag-mono"
+                    ).style("color: var(--sand);")
+
             def make_dl(ver: dict[str, Any]) -> Callable[[], Awaitable[None]]:
                 async def _handler() -> None:
                     await _download_version_bytes(doc_id, ver)
@@ -828,7 +880,7 @@ def build_files_panel(
             ).classes("text-xs").style("color: var(--walnut);")
 
     # --- Direct Hybrid Search Card (no Claude tokens used) ---
-    with ui.expansion("Direct Document Search (No AI Tokens Used)", icon="search").classes(
+    with ui.expansion("Direct Document Search", icon="search").classes(
         "w-full rag-card"
     ):
         def _clear_search_results() -> None:

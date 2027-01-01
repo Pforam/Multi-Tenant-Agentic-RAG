@@ -910,6 +910,89 @@ async def restore_document_version(
         indexed_chunks=index_result.indexed_chunks,
     )
 
+async def deactivate_document_version(
+    db: AsyncSession,
+    session: AuthSessionData,
+    *,
+    document_id: uuid.UUID,
+    version_id: uuid.UUID,
+    reason: str | None = None,
+) -> RevisionActionResponse:
+    """Deactivate (supersede) an approved revision and purge its chunks from pgvector."""
+    doc, dept, version = await _fetch_doc_version_for_read(db, session, document_id, version_id)
+    if version.approval_status != "approved":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Only approved revisions can be deactivated "
+                f"(current: '{version.approval_status}')."
+            ),
+        )
+
+    clean_reason = (
+        reason.strip() if reason and reason.strip() else "Deactivated via Content Admin Studio"
+    )
+    version.approval_status = "superseded"
+    await db.execute(
+        delete(DocumentChunk).where(DocumentChunk.document_version_id == version.id)
+    )
+    await db.execute(
+        delete(KnowledgeMetadata).where(KnowledgeMetadata.document_version_id == version.id)
+    )
+    db.add(
+        ApprovalRecord(
+            tenant_id=session.tenant_id,
+            department_id=doc.department_id,
+            target_type="document_version",
+            target_id=version.id,
+            action="superseded",
+            decided_by=session.employee_id,
+            reason=clean_reason,
+        )
+    )
+
+    # If the deactivated revision was the current one, fall back to the latest remaining approved revision.
+    if doc.current_revision_number == version.revision_number:
+        next_active = (
+            await db.execute(
+                select(DocumentVersion)
+                .where(
+                    DocumentVersion.tenant_id == session.tenant_id,
+                    DocumentVersion.document_id == doc.id,
+                    DocumentVersion.approval_status == "approved",
+                    DocumentVersion.id != version.id,
+                )
+                .order_by(DocumentVersion.revision_number.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if next_active is not None:
+            doc.current_revision_number = next_active.revision_number
+            doc.status = "approved"
+        else:
+            doc.status = "archived"
+
+    await _append_audit_log(
+        db,
+        session,
+        action="document_version.deactivated",
+        resource_type="document_version",
+        resource_id=str(version.id),
+        details={
+            "document_id": str(doc.id),
+            "revision_number": version.revision_number,
+            "reason": clean_reason,
+            "document_status": doc.status,
+        },
+    )
+    await db.flush()
+    await db.refresh(doc)
+    await db.refresh(version)
+
+    return RevisionActionResponse(
+        document=_doc_to_response(doc, dept),
+        version=_version_to_response(version),
+    )
 
 async def list_accessible_documents(
     db: AsyncSession,
@@ -1545,3 +1628,91 @@ async def search_approved_chunks(
         total_hits=len(final_hits),
         hits=final_hits,
     )
+
+
+async def update_document_scope_key(
+    db: AsyncSession,
+    session: AuthSessionData,
+    *,
+    document_id: uuid.UUID,
+    scope_key: str | None,
+) -> DocumentResponse:
+    """Update a document's scope_key (or clear it to None) and sync chunk_metadata in pgvector."""
+    clean_scope_key: str | None = None
+    if scope_key is not None and scope_key.strip():
+        clean_scope_key = scope_key.strip().lower()
+        if not _SCOPE_KEY_RE.fullmatch(clean_scope_key):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="scope_key must be 3-120 lowercase alphanumeric chars, ':', '_', or '-'.",
+            )
+
+    row = (
+        await db.execute(
+            select(Document, Department)
+            .join(Department, Department.id == Document.department_id)
+            .where(
+                Document.tenant_id == session.tenant_id,
+                Document.id == document_id,
+            )
+        )
+    ).one_or_none()
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+
+    doc, dept = row
+    is_admin = session.role_type == "content_admin"
+    is_uploader = doc.uploaded_by == session.employee_id
+
+    if doc.status == "pending":
+        if not (is_admin or is_uploader):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only the uploader or a Content Admin can edit scope_key while pending.",
+            )
+    elif not is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only a Content Admin can edit scope_key after a document is approved.",
+        )
+
+    old_scope_key = doc.scope_key
+    doc.scope_key = clean_scope_key
+
+    # Sync chunk_metadata JSONB for already-indexed chunks (no re-embedding needed).
+    await db.execute(
+        text(
+            """
+            UPDATE knowledge_admin_schema.document_chunks
+            SET chunk_metadata = jsonb_set(
+                COALESCE(chunk_metadata, '{}'::jsonb),
+                '{scope_key}',
+                CAST(:scope_json AS jsonb),
+                true
+            )
+            WHERE tenant_id = :tenant_id
+              AND document_id = :document_id
+            """
+        ),
+        {
+            "scope_json": json.dumps(clean_scope_key),
+            "tenant_id": session.tenant_id,
+            "document_id": doc.id,
+        },
+    )
+
+    await _append_audit_log(
+        db,
+        session,
+        action="document.scope_key_updated",
+        resource_type="document",
+        resource_id=str(doc.id),
+        details={
+            "old_scope_key": old_scope_key,
+            "new_scope_key": clean_scope_key,
+            "document_status": doc.status,
+        },
+    )
+    await db.flush()
+    await db.refresh(doc)
+    return _doc_to_response(doc, dept)

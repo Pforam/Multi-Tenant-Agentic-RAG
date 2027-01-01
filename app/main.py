@@ -114,5 +114,6 @@ register_workspace_page()
 ui.run_with(
     app,
     storage_secret=settings.nicegui_storage_secret,
-    title=settings.app_name,
+    title="Agentic RAG Platform",
+    favicon="🛡️",
 )

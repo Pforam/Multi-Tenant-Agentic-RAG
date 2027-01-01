@@ -5,6 +5,7 @@ import logging
 import re
 import uuid
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from zipfile import BadZipFile
@@ -26,6 +27,9 @@ _BLANKLINES_RE = re.compile(r"\n{3,}")
 _MD_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+)$")
 _NUMBERED_HEADING_RE = re.compile(r"^(\d+(?:\.\d+)*\.?\s+[A-Z][^\n]{1,90})$")
 
+OCR_CONFIDENCE_THRESHOLD = 0.70
+OCR_MIN_CHARS_FOR_RELIABILITY = 20
+
 
 @dataclass(frozen=True)
 class ExtractedSegment:
@@ -36,6 +40,10 @@ class ExtractedSegment:
     section_title: str | None = None
     sheet_name: str | None = None
     row_range: str | None = None
+    source_type: str = "native_text"
+    ocr_confidence: float | None = None
+    is_flagged: bool = False
+    ocr_flags: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -46,6 +54,116 @@ class DocumentChunkPayload:
     content: str
     char_count: int
     metadata: dict[str, Any]
+
+
+@lru_cache(maxsize=1)
+def _get_paddle_ocr() -> Any | None:
+    """Lazily initialize PaddleOCR once per process; return None if not installed."""
+    try:
+        from paddleocr import PaddleOCR
+
+        return PaddleOCR(
+            use_textline_orientation=True,
+            lang="en",
+            enable_mkldnn=False,
+        )
+    except Exception as exc:
+        logger.warning("PaddleOCR unavailable (%s); OCR extraction disabled.", exc)
+        return None
+
+
+def _run_paddle_ocr_on_image_array(img_array: Any) -> tuple[str, float | None, tuple[str, ...]]:
+    """Run PaddleOCR on an RGB/BGR numpy image array and return (text, avg_confidence, flags)."""
+    ocr = _get_paddle_ocr()
+    if ocr is None:
+        return "", None, ("ocr_engine_unavailable",)
+
+    try:
+        if hasattr(ocr, "predict"):
+            result = list(ocr.predict(img_array))
+        else:
+            result = ocr.ocr(img_array, cls=True)
+    except Exception as exc:
+        logger.warning("PaddleOCR failed on image: %s", exc)
+        return "", None, ("ocr_failed",)
+
+    lines: list[str] = []
+    confidences: list[float] = []
+    if result:
+        for page_res in result:
+            if not page_res:
+                continue
+            # PaddleOCR 3.x returns dict-like OCRResult with rec_texts & rec_scores.
+            if hasattr(page_res, "get") and "rec_texts" in page_res:
+                texts = page_res.get("rec_texts") or []
+                scores = page_res.get("rec_scores") or []
+                for idx, text_val in enumerate(texts):
+                    if text_val and str(text_val).strip():
+                        lines.append(str(text_val).strip())
+                        if idx < len(scores):
+                            try:
+                                confidences.append(float(scores[idx]))
+                            except (TypeError, ValueError):
+                                pass
+                continue
+            # Fallback for PaddleOCR 2.x nested list format.
+            for item in page_res:
+                if not item or len(item) < 2 or not item[1]:
+                    continue
+                text_val, conf_val = item[1][0], item[1][1]
+                if text_val and str(text_val).strip():
+                    lines.append(str(text_val).strip())
+                    try:
+                        confidences.append(float(conf_val))
+                    except (TypeError, ValueError):
+                        pass
+
+    extracted = _normalize_text("\n".join(lines))
+    avg_conf = round(sum(confidences) / len(confidences), 4) if confidences else 0.0
+    flags: list[str] = []
+    if not extracted:
+        flags.append("no_text_detected")
+    elif len(extracted) < OCR_MIN_CHARS_FOR_RELIABILITY:
+        flags.append("low_text_density")
+    if extracted and avg_conf < OCR_CONFIDENCE_THRESHOLD:
+        flags.append("low_ocr_confidence")
+
+    return extracted, avg_conf, tuple(flags)
+
+
+def _ocr_pdf_page(file_path: Path, page_index_zero_based: int) -> tuple[str, float | None, tuple[str, ...]]:
+    """Render a single PDF page to a bitmap and run PaddleOCR on it."""
+    try:
+        import numpy as np
+        import pypdfium2 as pdfium
+    except Exception as exc:
+        logger.warning("PDF OCR dependencies missing (%s); install pypdfium2 and numpy.", exc)
+        return "", None, ("ocr_deps_missing",)
+
+    pdf = pdfium.PdfDocument(str(file_path))
+    try:
+        page = pdf[page_index_zero_based]
+        # Scale 2.0 (~144 dpi) balances OCR legibility and memory on CPU.
+        bitmap = page.render(scale=2.0)
+        pil_img = bitmap.to_pil()
+        img_array = np.array(pil_img)
+        return _run_paddle_ocr_on_image_array(img_array)
+    finally:
+        pdf.close()
+
+
+def _ocr_image_file(file_path: Path) -> tuple[str, float | None, tuple[str, ...]]:
+    """Load an image file and run PaddleOCR on it."""
+    try:
+        import numpy as np
+        from PIL import Image
+    except Exception as exc:
+        logger.warning("Image OCR dependencies missing (%s); install pillow and numpy.", exc)
+        return "", None, ("ocr_deps_missing",)
+
+    with Image.open(file_path) as img:
+        img_array = np.array(img.convert("RGB"))
+    return _run_paddle_ocr_on_image_array(img_array)
 
 
 def _normalize_text(raw: str) -> str:
@@ -68,7 +186,7 @@ def _detect_heading(block: str) -> str | None:
 
 
 def _extract_pdf_segments(file_path: Path) -> list[ExtractedSegment]:
-    """Extract page-by-page text segments from a PDF, tolerating empty owner passwords."""
+    """Extract page-by-page text from a PDF, falling back to PaddleOCR on scanned pages."""
     try:
         reader = PdfReader(str(file_path))
         if reader.is_encrypted and reader.decrypt("") == 0:
@@ -83,8 +201,15 @@ def _extract_pdf_segments(file_path: Path) -> list[ExtractedSegment]:
         for page_idx, page in enumerate(reader.pages, start=1):
             raw_text = page.extract_text() or ""
             normalized = _normalize_text(raw_text)
+            source_type = "native_pdf"
+            ocr_conf: float | None = None
+            ocr_flags: tuple[str, ...] = ()
+
             if not normalized:
-                continue
+                normalized, ocr_conf, ocr_flags = _ocr_pdf_page(file_path, page_idx - 1)
+                if not normalized:
+                    continue
+                source_type = "ocr_pdf"
 
             page_section = current_section
             first_heading_seen = False
@@ -101,6 +226,10 @@ def _extract_pdf_segments(file_path: Path) -> list[ExtractedSegment]:
                     text=normalized,
                     page_number=page_idx,
                     section_title=page_section,
+                    source_type=source_type,
+                    ocr_confidence=ocr_conf,
+                    is_flagged=bool(ocr_flags),
+                    ocr_flags=ocr_flags,
                 )
             )
     except HTTPException:
@@ -112,7 +241,7 @@ def _extract_pdf_segments(file_path: Path) -> list[ExtractedSegment]:
         ) from exc
 
     if not segments:
-        logger.warning("PDF '%s' yielded no selectable text (likely scanned).", file_path.name)
+        logger.warning("PDF '%s' yielded no selectable or OCR text.", file_path.name)
     return segments
 
 
@@ -320,10 +449,21 @@ def extract_segments_sync(
     if ext in {".md", ".txt"} or mime_type in {"text/markdown", "text/plain"}:
         return _extract_text_or_markdown_segments(file_path)
     if ext in {".png", ".jpg", ".jpeg", ".webp"} or mime_type.startswith("image/"):
-        caption = f"Visual image asset: {title}."
+        ocr_text, ocr_conf, ocr_flags = _ocr_image_file(file_path)
+        header = f"Visual image asset: {title}."
         if change_notes:
-            caption = f"{caption} Notes: {change_notes}"
-        return [ExtractedSegment(text=_normalize_text(caption), section_title="Image Asset")]
+            header = f"{header} Notes: {change_notes}"
+        combined = f"{header}\n\n{ocr_text}" if ocr_text else header
+        return [
+            ExtractedSegment(
+                text=_normalize_text(combined),
+                section_title="Image Asset (OCR)" if ocr_text else "Image Asset",
+                source_type="image_upload",
+                ocr_confidence=ocr_conf,
+                is_flagged=bool(ocr_flags),
+                ocr_flags=ocr_flags,
+            )
+        ]
 
     raise HTTPException(
         status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
@@ -393,7 +533,7 @@ async def extract_and_chunk_file(
     )
     effective_overlap = max(0, min(raw_overlap, effective_size // 2))
 
-    # Run blocking file/PDF parsing off the FastAPI event loop.
+    # Run blocking file/PDF/OCR parsing off the FastAPI event loop.
     segments = await asyncio.to_thread(
         extract_segments_sync,
         file_path,
@@ -422,6 +562,10 @@ async def extract_and_chunk_file(
                 "section_title": seg.section_title,
                 "sheet_name": seg.sheet_name,
                 "row_range": seg.row_range,
+                "source_type": seg.source_type,
+                "ocr_confidence": seg.ocr_confidence,
+                "is_flagged": seg.is_flagged,
+                "ocr_flags": list(seg.ocr_flags),
             }
             results.append(
                 DocumentChunkPayload(

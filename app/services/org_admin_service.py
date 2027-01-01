@@ -138,6 +138,7 @@ def _role_to_response(role: Role) -> RoleResponse:
         can_upload=role.can_upload,
         can_download=role.can_download,
         is_system=role.is_system,
+        is_active=role.is_active,
     )
 
 
@@ -317,6 +318,7 @@ async def create_role(
         can_upload=payload.can_upload,
         can_download=payload.can_download,
         is_system=False,
+        is_active=True,
     )
     db.add(role)
     await db.flush()
@@ -347,7 +349,7 @@ async def update_role(
     payload: RoleUpdateRequest,
     redis_client: aioredis.Redis,
 ) -> RoleResponse:
-    """Update title, tier, or capability flags on a custom role and purge active sessions."""
+    """Update title, tier, status, or capability flags on a custom role and purge active sessions."""
     role = (
         await db.execute(
             select(Role).where(Role.tenant_id == session.tenant_id, Role.id == role_id)
@@ -378,6 +380,24 @@ async def update_role(
     if payload.can_download is not None:
         role.can_download = payload.can_download
         changes["can_download"] = role.can_download
+    if payload.is_active is not None and payload.is_active != role.is_active:
+        if not payload.is_active:
+            active_emp_count = (
+                await db.execute(
+                    select(func.count(Employee.id)).where(
+                        Employee.tenant_id == session.tenant_id,
+                        Employee.role_id == role.id,
+                        Employee.is_active.is_(True),
+                    )
+                )
+            ).scalar_one()
+            if active_emp_count > 0:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Cannot deactivate role: {active_emp_count} active employee(s) hold it. Reassign them first.",
+                )
+        role.is_active = payload.is_active
+        changes["is_active"] = role.is_active
 
     if changes:
         await _record_audit(
@@ -727,6 +747,11 @@ async def _validate_employee_role_and_department(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Additional Super Admin accounts cannot be created via employee onboarding.",
         )
+    if not role.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot assign a deactivated role.",
+        )
 
     if role.scope == "department":
         if department_id is None:
@@ -909,7 +934,7 @@ async def issue_employee_reset_code(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Content Admin password resets are managed by the Platform Operator.",
         )
-    
+
     if not emp.is_active:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -954,7 +979,7 @@ async def update_employee(
     payload: EmployeeUpdateRequest,
     redis_client: aioredis.Redis,
 ) -> EmployeeResponse:
-    """Update an employee's profile, status, role, or department and purge stale Redis sessions."""
+    """Update an employee's profile, email, status, role, or department and purge stale Redis sessions."""
     row = (
         await db.execute(
             select(Employee, Role, Department)
@@ -984,6 +1009,25 @@ async def update_employee(
 
     if payload.full_name is not None:
         emp.full_name = payload.full_name.strip()
+    if payload.email is not None:
+        normalized_email = payload.email.strip().lower()
+        if normalized_email != emp.email:
+            duplicate_email = (
+                await db.execute(
+                    select(Employee).where(
+                        Employee.tenant_id == session.tenant_id,
+                        func.lower(Employee.email) == normalized_email,
+                        Employee.id != emp.id,
+                    )
+                )
+            ).scalar_one_or_none()
+            if duplicate_email is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Email '{normalized_email}' is already registered in this organization.",
+                )
+            emp.email = normalized_email
+            security_changed = True
     if payload.is_active is not None and payload.is_active != emp.is_active:
         emp.is_active = payload.is_active
         security_changed = True
@@ -1024,6 +1068,7 @@ async def update_employee(
         resource_id=str(emp.id),
         details={
             "employee_code": emp.employee_code,
+            "email": emp.email,
             "is_active": emp.is_active,
             "role_code": new_role.code,
             "department_id": str(new_dept.id) if new_dept else None,

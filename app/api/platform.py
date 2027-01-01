@@ -36,6 +36,38 @@ def require_platform_operator(current_session: CurrentSession) -> AuthSessionDat
 
 PlatformAdminSession = Annotated[AuthSessionData, Depends(require_platform_operator)]
 
+def _integrity_error_detail(
+    exc: IntegrityError,
+    *,
+    tenant_code: str | None = None,
+    employee_code: str | None = None,
+    email: str | None = None,
+) -> str:
+    """Turn a Postgres unique-constraint violation into a specific error message."""
+    orig = getattr(exc, "orig", None)
+    constraint = str(getattr(orig, "constraint_name", "") or "").lower()
+    raw_msg = str(orig or exc).lower()
+    combined = f"{constraint} {raw_msg}"
+
+    if "tenant" in combined and "code" in combined:
+        return (
+            f"Tenant code '{tenant_code}' is already in use."
+            if tenant_code
+            else "That tenant code is already in use."
+        )
+    if "email" in combined:
+        return (
+            f"Email '{email}' already exists."
+            if email
+            else "That email address already exists."
+        )
+    if "employee_code" in combined or "employee" in combined:
+        return (
+            f"Employee ID '{employee_code}' is already in use for this tenant."
+            if employee_code
+            else "That employee ID is already in use for this tenant."
+        )
+    return "A record with those details already exists."
 
 class TenantSummaryResponse(BaseModel):
     """High-level tenant row visible to the Platform Operator (no tenant content)."""
@@ -79,13 +111,18 @@ class TenantCreateResponse(TenantSummaryResponse):
 
 
 class ContentAdminResetRequest(BaseModel):
-    """Optional TTL override when resetting a locked-out Content Admin."""
+    """Optional TTL override and replacement fields when resetting or replacing a Content Admin."""
 
     activation_ttl_hours: int = Field(default=24, ge=1, le=168)
+    employee_code: str | None = Field(default=None, min_length=2, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
+    full_name: str | None = Field(default=None, min_length=2, max_length=200)
+    email: str | None = Field(
+        default=None, min_length=5, max_length=255, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+    )
 
 
 class ContentAdminResetResponse(BaseModel):
-    """Returned once when issuing a lockout-recovery reset code to a tenant's Content Admin."""
+    """Returned once when issuing a lockout-recovery reset code or replacing a Content Admin."""
 
     tenant_id: uuid.UUID
     tenant_code: str
@@ -154,10 +191,16 @@ async def create_tenant(
                     },
                 )
             ).mappings().one()
+    
     except IntegrityError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Tenant code '{payload.code}' or admin email/code already exists.",
+            detail=_integrity_error_detail(
+                exc,
+                tenant_code=payload.code,
+                employee_code=payload.admin_employee_code,
+                email=payload.admin_email.strip().lower(),
+            ),
         ) from exc
 
     return TenantCreateResponse(
@@ -188,38 +231,95 @@ async def reset_content_admin_code(
     _: PlatformAdminSession,
     payload: ContentAdminResetRequest | None = None,
 ) -> ContentAdminResetResponse:
-    """Clear a tenant Content Admin's password, revoke live sessions, and issue a reset code."""
+    """Reset the active Content Admin's password, or deactivate them and create a replacement."""
     ttl_hours = payload.activation_ttl_hours if payload is not None else 24
+    new_full_name = payload.full_name.strip() if payload and payload.full_name else None
+    new_email = payload.email.strip().lower() if payload and payload.email else None
+    new_emp_code = payload.employee_code.strip().upper() if payload and payload.employee_code else None
+
+    if bool(new_full_name) != bool(new_email):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Provide both full_name and email to assign a new Content Admin, or leave both blank to reset the current one.",
+        )
+
     plain_code = generate_one_time_code()
     code_hash = await asyncio.to_thread(hash_one_time_code, plain_code)
     expires_at = datetime.now(UTC) + timedelta(hours=ttl_hours)
 
-    async with request.app.state.db_session_factory() as db, db.begin():
-        row = (
-            await db.execute(
-                text(
-                    "SELECT * FROM org_admin_schema.platform_reset_content_admin_code("
-                    ":tenant_id, :code_hash, :expires_at)"
+    if new_full_name and new_email:
+        if not new_emp_code:
+            new_emp_code = f"CADMIN_{uuid.uuid4().hex[:6].upper()}"
+        new_admin_id = uuid.uuid4()
+        try:
+            async with request.app.state.db_session_factory() as db, db.begin():
+                row = (
+                    await db.execute(
+                        text(
+                            "SELECT * FROM org_admin_schema.platform_replace_content_admin("
+                            ":tenant_id, :new_admin_id, :new_admin_code, :new_full_name, "
+                            ":new_email, :code_hash, :expires_at)"
+                        ),
+                        {
+                            "tenant_id": tenant_id,
+                            "new_admin_id": new_admin_id,
+                            "new_admin_code": new_emp_code,
+                            "new_full_name": new_full_name,
+                            "new_email": new_email,
+                            "code_hash": code_hash,
+                            "expires_at": expires_at,
+                        },
+                    )
+                ).mappings().first()
+        except IntegrityError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=_integrity_error_detail(
+                    exc,
+                    employee_code=new_emp_code,
+                    email=new_email,
                 ),
-                {
-                    "tenant_id": tenant_id,
-                    "code_hash": code_hash,
-                    "expires_at": expires_at,
-                },
+            ) from exc
+
+        if row is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Tenant not found.",
             )
-        ).mappings().first()
 
-    if row is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Active Content Admin not found for this tenant.",
+        if row["old_admin_id"] is not None:
+            await revoke_all_user_sessions(
+                request.app.state.redis_client,
+                tenant_id,
+                row["old_admin_id"],
+            )
+    else:
+        async with request.app.state.db_session_factory() as db, db.begin():
+            row = (
+                await db.execute(
+                    text(
+                        "SELECT * FROM org_admin_schema.platform_reset_content_admin_code("
+                        ":tenant_id, :code_hash, :expires_at)"
+                    ),
+                    {
+                        "tenant_id": tenant_id,
+                        "code_hash": code_hash,
+                        "expires_at": expires_at,
+                    },
+                )
+            ).mappings().first()
+
+        if row is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Active Content Admin not found for this tenant.",
+            )
+
+        await revoke_all_user_sessions(
+            request.app.state.redis_client,
+            tenant_id,
+            row["admin_id"],
         )
-
-    await revoke_all_user_sessions(
-        request.app.state.redis_client,
-        tenant_id,
-        row["admin_id"],
-    )
 
     return ContentAdminResetResponse(
         tenant_id=row["tenant_id"],

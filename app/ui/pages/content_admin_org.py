@@ -490,6 +490,29 @@ def build_roles_grants_tab(
 
         return _handler
 
+    def make_role_active_toggle(role: dict[str, Any]) -> Callable[[], Awaitable[None]]:
+        async def _handler() -> None:
+            new_val = not bool(role.get("is_active", True))
+            res = await api_request(
+                "PATCH",
+                f"/api/org/roles/{role['id']}",
+                token=get_ui_token(),
+                json={"is_active": new_val},
+            )
+            if bounce_if_unauthorized(res):
+                return
+            if not res.ok:
+                ui.notify(res.detail, type="negative")
+                return
+            ui.notify(
+                f"{role['name']} {'activated' if new_val else 'deactivated'}.",
+                type="positive",
+            )
+            await reload_org_data()
+            render_roles_section.refresh()
+
+        return _handler
+
     # --- Roles Card ---
     with ui.card().classes("w-full p-5 rag-card"):
         with ui.row().classes("w-full items-center justify-between mb-3 wrap"):
@@ -498,8 +521,7 @@ def build_roles_grants_tab(
                     "color: var(--espresso);"
                 )
                 ui.label(
-                    "Search custom roles and toggle upload/download flags (changing a role revokes "
-                    "active sessions for assigned staff)."
+                    "Search custom roles, toggle upload/download flags, or deactivate/activate roles."
                 ).classes("text-xs").style("color: var(--sand);")
             with ui.row().classes("items-center gap-2 wrap"):
 
@@ -580,10 +602,13 @@ def build_roles_grants_tab(
             ):
                 ui.label("Role").classes("flex-1 min-w-[220px]")
                 ui.label("Tier").classes("w-32 text-center")
-                ui.label("Upload").classes("w-28 text-center")
-                ui.label("Download").classes("w-28 text-center")
+                ui.label("Upload").classes("w-24 text-center")
+                ui.label("Download").classes("w-24 text-center")
+                ui.label("Status").classes("w-24 text-center")
+                ui.label("Action").classes("w-28 text-right")
             for role in shown:
                 is_sys = bool(role.get("is_system"))
+                is_active = bool(role.get("is_active", True))
                 dept_id = role.get("department_id")
                 dept_name = (
                     dept_map[str(dept_id)]["name"]
@@ -597,6 +622,13 @@ def build_roles_grants_tab(
                     if is_cadmin
                     else "background-color: #F5ECE3; color: #9A6B43; "
                     "border: 1px solid rgba(154, 107, 67, 0.25);"
+                )
+                status_style = (
+                    "background-color: #EDF3EE; color: #3F5E45; "
+                    "border: 1px solid rgba(63, 94, 69, 0.22);"
+                    if is_active
+                    else "background-color: #F3ECE1; color: #857567; "
+                    "border: 1px solid rgba(133, 117, 103, 0.22);"
                 )
                 with ui.row().classes(
                     "w-full px-3 py-2.5 items-center no-wrap"
@@ -612,7 +644,7 @@ def build_roles_grants_tab(
                         ui.label(
                             f"{role.get('role_tier', '')}{' (sys)' if is_sys else ''}"
                         ).classes("rag-status-pill").style(tier_style)
-                    with ui.row().classes("w-28 justify-center"):
+                    with ui.row().classes("w-24 justify-center"):
                         up_on = bool(role.get("can_upload"))
                         btn_up = (
                             ui.button(
@@ -629,7 +661,7 @@ def build_roles_grants_tab(
                         )
                         if is_sys:
                             btn_up.disable()
-                    with ui.row().classes("w-28 justify-center"):
+                    with ui.row().classes("w-24 justify-center"):
                         dl_on = bool(role.get("can_download"))
                         btn_dl = (
                             ui.button(
@@ -646,6 +678,22 @@ def build_roles_grants_tab(
                         )
                         if is_sys:
                             btn_dl.disable()
+                    with ui.row().classes("w-24 justify-center"):
+                        ui.label("Active" if is_active else "Inactive").classes(
+                            "rag-status-pill"
+                        ).style(status_style)
+                    with ui.row().classes("w-28 justify-end"):
+                        if not is_sys:
+                            ui.button(
+                                "Deactivate" if is_active else "Activate",
+                                on_click=make_role_active_toggle(role),
+                            ).props("dense outline no-caps size=sm").classes(
+                                "rounded-lg px-2"
+                            ).style(
+                                "color: #8A3A32; border-color: rgba(138, 58, 50, 0.35);"
+                                if is_active
+                                else "color: #3F5E45; border-color: rgba(63, 94, 69, 0.35);"
+                            )
 
         render_roles_section()
 
@@ -925,10 +973,11 @@ def build_employees_tab(
     refresh_kpis: Callable[[], None],
     reload_org_data: Callable[[], Awaitable[None]],
 ) -> None:
-    """Render Employees roster, passwordless onboarding, activation/reset codes, and status toggle."""
+    """Render Employees roster, onboarding, name/email/role editing, reset codes, and status toggle."""
     my_emp_id = str(session.get("employee_id", ""))
     emp_search: dict[str, str] = {"q": ""}
     create_err: dict[str, str] = {"text": ""}
+    edit_state: dict[str, Any] = {"emp": None, "err": ""}
     otp_state: dict[str, str] = {"title": "", "code": "", "expires": "", "emp_code": ""}
 
     # --- One-Time Activation / Reset Code Dialog (shown once) ---
@@ -977,6 +1026,164 @@ def build_employees_tab(
         otp_state["expires"] = format_timestamp(emp_data.get("activation_expires_at"))
         render_otp_body.refresh()
         otp_dialog.open()
+
+    # --- Edit Employee Dialog (Full Name, Work Email, Promotion / Role & Department Swap) ---
+    with (
+        ui.dialog() as edit_dialog,
+        ui.card().classes("w-full max-w-lg p-6 gap-2.5 glass-warm rounded-[16px]"),
+    ):
+        edit_title_lbl = ui.label("Edit Employee").classes("text-lg font-bold").style(
+            "color: var(--espresso);"
+        )
+        ui.label(
+            "Changing the email or role logs out active sessions immediately."
+        ).classes("text-xs mb-1").style("color: var(--sand);")
+
+        edit_name_in = (
+            ui.input(label="Full Name")
+            .props("outlined dense bg-color=white")
+            .classes("w-full")
+        )
+        edit_email_in = (
+            ui.input(label="Work Email")
+            .props("outlined dense bg-color=white")
+            .classes("w-full")
+        )
+        edit_role_sel = (
+            ui.select(options={}, label="Assigned Role", with_input=True)
+            .props("outlined dense bg-color=white")
+            .classes("w-full")
+        )
+        transfer_chk = ui.checkbox(
+            "Transfer to another department (unlocks all roles)",
+            value=False,
+        )
+
+        def refresh_edit_role_options(_e: Any = None) -> None:
+            emp = edit_state["emp"]
+            if not emp:
+                return
+            dept_map = build_dept_lookup(state["departments"])
+            current_role_id = str(emp.get("role_id") or "")
+            current_dept_id = str(emp.get("department_id") or "")
+            allow_cross_dept = bool(transfer_chk.value)
+
+            opts = {}
+            for r in state["roles"]:
+                if r.get("role_tier") == "super_admin":
+                    continue
+                is_current = str(r["id"]) == current_role_id
+                if not (r.get("is_active", True) or is_current):
+                    continue
+                if allow_cross_dept or is_current:
+                    opts[str(r["id"])] = role_display_label(r, dept_map)
+                else:
+                    r_dept_id = str(r.get("department_id") or "")
+                    if r_dept_id == current_dept_id:
+                        opts[str(r["id"])] = role_display_label(r, dept_map)
+
+            edit_role_sel.set_options(opts)
+            if edit_role_sel.value in opts:
+                return
+            edit_role_sel.value = current_role_id if current_role_id in opts else None
+
+        transfer_chk.on("update:model-value", refresh_edit_role_options)
+
+        @ui.refreshable
+        def render_edit_err() -> None:
+            if edit_state["err"]:
+                ui.label(edit_state["err"]).classes(
+                    "text-xs rounded-lg p-2.5 w-full"
+                ).style(
+                    "color: #8A3A32; background-color: #F9ECEA; "
+                    "border: 1px solid rgba(138, 58, 50, 0.28);"
+                )
+
+        render_edit_err()
+
+        async def submit_edit() -> None:
+            emp = edit_state["emp"]
+            if not emp:
+                edit_dialog.close()
+                return
+            full_name = (edit_name_in.value or "").strip()
+            email = (edit_email_in.value or "").strip().lower()
+            role_id = edit_role_sel.value
+            if len(full_name) < 2:
+                edit_state["err"] = "Full name must be at least 2 characters."
+                render_edit_err.refresh()
+                return
+            if "@" not in email or "." not in email.split("@")[-1]:
+                edit_state["err"] = "Enter a valid email address."
+                render_edit_err.refresh()
+                return
+            if not role_id:
+                edit_state["err"] = "Select an assigned role."
+                render_edit_err.refresh()
+                return
+
+            role_map = build_role_lookup(state["roles"])
+            chosen_role = role_map.get(str(role_id), {})
+            payload: dict[str, Any] = {
+                "full_name": full_name,
+                "email": email,
+                "role_id": role_id,
+            }
+            if chosen_role.get("scope") == "department":
+                payload["department_id"] = chosen_role.get("department_id")
+            else:
+                payload["clear_department"] = True
+
+            save_edit_btn.disable()
+            try:
+                res = await api_request(
+                    "PATCH",
+                    f"/api/org/employees/{emp['id']}",
+                    token=get_ui_token(),
+                    json=payload,
+                )
+            finally:
+                save_edit_btn.enable()
+            if bounce_if_unauthorized(res):
+                return
+            if not res.ok:
+                edit_state["err"] = res.detail
+                render_edit_err.refresh()
+                return
+
+            edit_state["err"] = ""
+            edit_state["emp"] = None
+            edit_dialog.close()
+            ui.notify(f"Updated {emp.get('employee_code', 'employee')}.", type="positive")
+            await reload_org_data()
+            refresh_kpis()
+            render_emp_list.refresh()
+
+        with ui.row().classes("w-full justify-end gap-2 mt-4"):
+            ui.button("Cancel", on_click=edit_dialog.close).props("flat no-caps").style(
+                "color: var(--sand);"
+            )
+            save_edit_btn = (
+                ui.button("Save Changes", icon="save", on_click=submit_edit)
+                .props("unelevated no-caps")
+                .classes("px-4 rounded-lg text-white font-semibold")
+                .style("background-color: var(--espresso);")
+            )
+
+    def make_open_edit(emp: dict[str, Any]) -> Callable[[], None]:
+        def _handler() -> None:
+            edit_state["emp"] = emp
+            edit_state["err"] = ""
+            edit_title_lbl.text = f"Edit Employee — {emp.get('employee_code', '')}"
+            edit_name_in.value = str(emp.get("full_name") or "")
+            edit_email_in.value = str(emp.get("email") or "")
+            transfer_chk.value = False
+            refresh_edit_role_options()
+            edit_role_sel.value = str(emp.get("role_id") or "")
+            render_edit_err.refresh()
+            edit_dialog.open()
+
+        return _handler
 
     # --- Onboard Employee Dialog ---
     with (
@@ -1104,7 +1311,7 @@ def build_employees_tab(
         opts = {
             str(r["id"]): role_display_label(r, dept_map)
             for r in state["roles"]
-            if r.get("role_tier") != "super_admin"
+            if r.get("role_tier") != "super_admin" and r.get("is_active", True)
         }
         role_sel.set_options(opts)
         create_err["text"] = ""
@@ -1161,7 +1368,7 @@ def build_employees_tab(
                     "color: var(--espresso);"
                 )
                 ui.label(
-                    "Passwordless onboarding, one-time password resets, and instant deactivation."
+                    "Passwordless onboarding, profile editing, role promotions, password resets, and deactivation."
                 ).classes("text-xs").style("color: var(--sand);")
             with ui.row().classes("items-center gap-2 wrap"):
 
@@ -1205,7 +1412,7 @@ def build_employees_tab(
                 ui.label("Employee").classes("w-56")
                 ui.label("Role & Department").classes("flex-1 min-w-[200px]")
                 ui.label("Status").classes("w-40 text-center")
-                ui.label("Actions").classes("w-48 text-right")
+                ui.label("Actions").classes("w-60 text-right")
             for emp in rows:
                 is_active = bool(emp.get("is_active"))
                 is_activated = bool(emp.get("is_activated"))
@@ -1254,8 +1461,18 @@ def build_employees_tab(
                         ui.label("Set" if is_activated else "Pending OTP").classes(
                             "rag-status-pill"
                         ).style(otp_style)
-                    with ui.row().classes("w-48 justify-end gap-1 no-wrap"):
+                    with ui.row().classes("w-60 justify-end gap-1 no-wrap"):
                         if not (is_self or is_content_admin):
+                            ui.button(
+                                "Edit",
+                                icon="edit",
+                                on_click=make_open_edit(emp),
+                            ).props("dense outline no-caps size=sm").classes(
+                                "rounded-lg px-2"
+                            ).style(
+                                "color: var(--espresso); "
+                                "border-color: rgba(28, 25, 23, 0.25);"
+                            )
                             reset_btn = (
                                 ui.button(
                                     "Reset",

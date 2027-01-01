@@ -16,6 +16,7 @@ from app.schemas.documents import (
     DocumentDetailResponse,
     DocumentIndexResponse,
     DocumentResponse,
+    DocumentScopeUpdateRequest,
     DocumentSearchRequest,
     DocumentSearchResponse,
     DocumentUploadResponse,
@@ -125,6 +126,22 @@ async def get_document_by_id(
     return await document_service.get_document_detail(db, session, document_id)
 
 
+@router.patch("/{document_id}/scope", response_model=DocumentResponse)
+async def patch_document_scope(
+    document_id: uuid.UUID,
+    payload: DocumentScopeUpdateRequest,
+    session: CurrentSession,
+    db: ScopedDbSession,
+) -> DocumentResponse:
+    """Update a document's scope_key (pending: uploader or admin; approved: admin only)."""
+    return await document_service.update_document_scope_key(
+        db,
+        session,
+        document_id=document_id,
+        scope_key=payload.scope_key,
+    )
+
+
 @router.post(
     "/{document_id}/revisions",
     response_model=RevisionActionResponse,
@@ -211,6 +228,26 @@ async def post_restore_version(
         reason=reason,
     )
 
+@router.post(
+    "/{document_id}/versions/{version_id}/deactivate",
+    response_model=RevisionActionResponse,
+)
+async def post_deactivate_version(
+    document_id: uuid.UUID,
+    version_id: uuid.UUID,
+    session: ManageDocsSession,
+    db: ScopedDbSession,
+    payload: RevisionDecisionRequest | None = None,
+) -> RevisionActionResponse:
+    """Deactivate an approved revision (mark superseded) and remove its pgvector chunks."""
+    reason = payload.reason if payload is not None else None
+    return await document_service.deactivate_document_version(
+        db,
+        session,
+        document_id=document_id,
+        version_id=version_id,
+        reason=reason,
+    )
 
 @router.get("/{document_id}/chunks/preview", response_model=DocumentChunkPreviewResponse)
 async def get_document_chunks_preview(

@@ -355,6 +355,47 @@ def build_documents_tab(
                 f"Current Rev {detail.get('current_revision_number', 1)} ({detail.get('status', '')})"
             ).classes("text-xs rag-tabular mb-3").style("color: var(--sand);")
 
+            current_scope = str(detail.get("scope_key") or "")
+            with ui.row().classes("w-full items-center gap-2 mb-3 wrap"):
+                scope_in = (
+                    ui.input(
+                        label="Scope Key",
+                        value=current_scope,
+                        placeholder="e.g. policy:company_wide (leave blank to clear)",
+                    )
+                    .props("outlined dense bg-color=white")
+                    .classes("w-80 rag-mono")
+                )
+
+                async def save_scope() -> None:
+                    new_val = (scope_in.value or "").strip().lower() or None
+                    save_scope_btn.disable()
+                    try:
+                        res = await api_request(
+                            "PATCH",
+                            f"/api/documents/{doc_id}/scope",
+                            token=get_ui_token(),
+                            json={"scope_key": new_val},
+                        )
+                    finally:
+                        save_scope_btn.enable()
+                    if bounce_if_unauthorized(res):
+                        return
+                    if not res.ok:
+                        ui.notify(res.detail, type="negative")
+                        return
+                    detail["scope_key"] = new_val
+                    ui.notify("Scope key updated.", type="positive")
+                    await reload_docs_data()
+                    render_docs_table.refresh()
+                    render_pending_queue.refresh()
+
+                save_scope_btn = (
+                    ui.button("Save Scope", icon="save", on_click=save_scope)
+                    .props("dense unelevated no-caps")
+                    .classes("px-3 rounded-lg text-white font-semibold")
+                    .style("background-color: var(--espresso);")
+                )
             def make_dl(ver: dict[str, Any]) -> Callable[[], Awaitable[None]]:
                 async def _handler() -> None:
                     token = get_ui_token()
@@ -409,6 +450,28 @@ def build_documents_tab(
                         ui.notify(res.detail, type="negative")
                         return
                     ui.notify(f"Restored revision {ver['revision_number']}.", type="positive")
+                    await reload_doc_detail(doc_id)
+                    await reload_docs_data()
+                    refresh_kpis()
+                    render_pending_queue.refresh()
+                    render_docs_table.refresh()
+
+                return _handler
+
+            def make_deactivate(ver: dict[str, Any]) -> Callable[[], Awaitable[None]]:
+                async def _handler() -> None:
+                    res = await api_request(
+                        "POST",
+                        f"/api/documents/{doc_id}/versions/{ver['id']}/deactivate",
+                        token=get_ui_token(),
+                        json={"reason": "Deactivated via Content Admin Studio"},
+                    )
+                    if bounce_if_unauthorized(res):
+                        return
+                    if not res.ok:
+                        ui.notify(res.detail, type="negative")
+                        return
+                    ui.notify(f"Deactivated revision {ver['revision_number']}.", type="positive")
                     await reload_doc_detail(doc_id)
                     await reload_docs_data()
                     refresh_kpis()
@@ -472,6 +535,11 @@ def build_documents_tab(
                             "dense outline no-caps size=sm"
                         ).classes("rounded-lg px-2.5").style(
                             "color: var(--bronze); border-color: rgba(181, 116, 0, 0.42);"
+                        )
+                        ui.button("Deactivate", icon="block", on_click=make_deactivate(ver)).props(
+                            "dense outline no-caps size=sm"
+                        ).classes("rounded-lg px-2.5").style(
+                            "color: #8A3A32; border-color: rgba(138, 58, 50, 0.35);"
                         )
                     if st == "superseded":
                         ui.button("Restore", icon="restore", on_click=make_restore(ver)).props(
@@ -940,7 +1008,7 @@ def build_documents_tab(
                     ).style("color: var(--walnut);")
                     with ui.row().classes("w-36 justify-end"):
                         ui.button(
-                            "Versions",
+                            "Edits & Versions",
                             icon="history",
                             on_click=make_open_versions(str(doc["id"])),
                         ).props("dense outline no-caps size=sm").classes(
